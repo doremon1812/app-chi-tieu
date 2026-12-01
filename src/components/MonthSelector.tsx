@@ -1,61 +1,83 @@
-import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import React, { useRef } from 'react';
+import { Animated, PanResponder, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { formatMonthLabel, shiftMonthKey } from '../utils/format';
 
 export default function MonthSelector({ month, onChange }: { month: string; onChange: (m: string) => void }) {
   const { theme } = useApp();
+  const translateX = useRef(new Animated.Value(0)).current;
+  const monthRef = useRef(month);
+  const onChangeRef = useRef(onChange);
+  monthRef.current = month;
+  onChangeRef.current = onChange;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, g) => {
+        const clamped = Math.max(-44, Math.min(44, g.dx * 0.55));
+        translateX.setValue(clamped);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dx > 35) {
+          onChangeRef.current(shiftMonthKey(monthRef.current, -1));
+        } else if (g.dx < -35) {
+          onChangeRef.current(shiftMonthKey(monthRef.current, 1));
+        }
+        Animated.spring(translateX, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 6,
+          speed: 18,
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateX, {
+          toValue: 0,
+          useNativeDriver: true,
+          bounciness: 6,
+          speed: 18,
+        }).start();
+      },
+    }),
+  ).current;
 
   return (
     <View
+      {...panResponder.panHandlers}
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
         marginVertical: 10,
         backgroundColor: theme.card,
         borderRadius: 22,
         borderWidth: 1,
         borderColor: theme.border,
-        paddingHorizontal: 8,
-        paddingVertical: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
       }}
     >
-      <TouchableOpacity
-        onPress={() => onChange(shiftMonthKey(month, -1))}
-        hitSlop={10}
+      <Animated.View
         style={{
-          width: 34,
-          height: 34,
-          borderRadius: 17,
-          backgroundColor: theme.primarySoft,
+          flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
+          backgroundColor: theme.primarySoft,
+          paddingHorizontal: 16,
+          paddingVertical: 5,
+          borderRadius: 14,
+          transform: [{ translateX }],
         }}
       >
-        <Ionicons name="chevron-back" size={18} color={theme.primary} />
-      </TouchableOpacity>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Ionicons name="calendar-outline" size={16} color={theme.primary} style={{ marginRight: 6 }} />
-        <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text }}>
+        <Ionicons name="calendar-outline" size={15} color={theme.primary} style={{ marginRight: 6 }} />
+        <Text style={{ fontSize: 14, fontWeight: '800', color: theme.primary }}>
           {formatMonthLabel(month)}
         </Text>
-      </View>
-      <TouchableOpacity
-        onPress={() => onChange(shiftMonthKey(month, 1))}
-        hitSlop={10}
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: 17,
-          backgroundColor: theme.primarySoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="chevron-forward" size={18} color={theme.primary} />
-      </TouchableOpacity>
+      </Animated.View>
     </View>
   );
 }

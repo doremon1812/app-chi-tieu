@@ -91,9 +91,20 @@ function parseDigits(raw: string): number | null {
 export function extractAmountAndSign(rawText: string): { amount: number | null; sign: '+' | '-' | null } {
   const text = rawText.replace(/\u00A0/g, ' ');
 
+  // 0. Ưu tiên dòng tổng tiền trên hóa đơn giấy (Tổng cộng / Thành tiền / Tổng thanh toán / Total)
+  const receiptTotalRe = /(?:tổng\s*cộng|tổng\s*thanh\s*toán|tổng\s*tiền|thành\s*tiền|tổng\s*hóa\s*đơn|grand\s*total|total\s*amount|\btotal\b)[^\d\n]{0,20}([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})/gi;
+  let m: RegExpExecArray | null;
+  let lastReceiptTotal: number | null = null;
+  while ((m = receiptTotalRe.exec(text)) !== null) {
+    const val = parseDigits(m[1]);
+    if (val != null && val >= 1000) lastReceiptTotal = val;
+  }
+  if (lastReceiptTotal != null) {
+    return { amount: lastReceiptTotal, sign: '-' };
+  }
+
   // 1. Ưu tiên cao nhất: số tiền có dấu +/- VÀ có đơn vị tiền (VD: -55.000đ, +15,000,000 VND)
   const signedCurrencyRe = /([+-])\s*([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
-  let m: RegExpExecArray | null;
   while ((m = signedCurrencyRe.exec(text)) !== null) {
     const before = text.slice(0, m.index);
     if (isIgnoredNumberContext(before)) continue;
@@ -243,6 +254,7 @@ export function parseNotificationText(
   rawText: string,
   wallets: WalletWithBalance[],
   categories: Category[],
+  hints?: { appName?: string; walletName?: string },
 ): ParsedTx {
   const clean = rawText.trim();
   const lower = clean.toLowerCase();
@@ -260,10 +272,30 @@ export function parseNotificationText(
     type = 'expense';
   }
 
+  let walletId: number | null = null;
+  const walletHint = hints?.walletName?.trim().toLowerCase();
+  if (walletHint) {
+    const direct = wallets.find(
+      (w) => w.name.toLowerCase() === walletHint || w.name.toLowerCase().includes(walletHint) || walletHint.includes(w.name.toLowerCase()),
+    );
+    if (direct) walletId = direct.id;
+  }
+  if (walletId == null && hints?.appName?.trim()) {
+    const appLower = hints.appName.trim().toLowerCase();
+    const directApp = wallets.find(
+      (w) => appLower.includes(w.name.toLowerCase()) || w.name.toLowerCase().includes(appLower),
+    );
+    if (directApp) walletId = directApp.id;
+    else walletId = detectWalletId(`${appLower} ${lower}`, wallets);
+  }
+  if (walletId == null) {
+    walletId = detectWalletId(lower, wallets);
+  }
+
   return {
     type,
     amount,
-    wallet_id: detectWalletId(lower, wallets),
+    wallet_id: walletId,
     category_id: detectCategoryId(lower, type, categories),
     note: extractNote(clean),
     date,
@@ -279,13 +311,19 @@ function safeDecode(s: string): string {
   }
 }
 
-export function extractTextFromDeepLink(url: string): { text: string; autoSave: boolean } | null {
-  if (!url) return null;
-  const qIndex = url.indexOf('?');
-  if (qIndex === -1) return null;
+export interface ApplePayDeepLink {
+  amountRaw: string;
+  merchant: string;
+  card: string;
+  name: string;
+  autoSave: boolean;
+}
 
-  const query = url.slice(qIndex + 1);
+function parseQueryParams(url: string): Map<string, string> {
   const params = new Map<string, string>();
+  const qIndex = url.indexOf('?');
+  if (qIndex === -1) return params;
+  const query = url.slice(qIndex + 1);
   for (const pair of query.split('&')) {
     const eq = pair.indexOf('=');
     if (eq === -1) continue;
@@ -293,8 +331,128 @@ export function extractTextFromDeepLink(url: string): { text: string; autoSave: 
     const v = safeDecode(pair.slice(eq + 1));
     params.set(k, v);
   }
-  const text = (params.get('text') ?? params.get('msg') ?? params.get('raw') ?? '').trim();
-  if (!text) return null;
+  return params;
+}
+
+export function extractApplePayFromDeepLink(url: string): ApplePayDeepLink | null {
+  if (!url) return null;
+  const qIndex = url.indexOf('?');
+  if (qIndex === -1) return null;
+  const pathPart = url.slice(0, qIndex).toLowerCase();
+  const params = parseQueryParams(url);
+  const isApplePayPath = pathPart.includes('applepay') || pathPart.includes('apple-pay');
+  const hasAmount = params.has('amount') || params.has('so_tien');
+  if (!isApplePayPath && !hasAmount) return null;
+
+  const amountRaw = (params.get('amount') ?? params.get('so_tien') ?? '').trim();
+  const merchant = (params.get('merchant') ?? params.get('store') ?? '').trim();
+  const card = (params.get('card') ?? params.get('wallet') ?? '').trim();
+  const name = (params.get('name') ?? '').trim();
   const autoSave = params.get('save') === '1' || params.get('autosave') === '1';
-  return { text, autoSave };
+
+  if (!amountRaw && !merchant && !name) return null;
+  return { amountRaw, merchant, card, name, autoSave };
+}
+
+function parseApplePayAmount(raw: string): number | null {
+  if (!raw) return null;
+  // Loại bỏ phần thập phân .00 hoặc ,00 ở cuối (VD: "55,000.00" hoặc "55.000,00 ₫")
+  const cleaned = raw
+    .replace(/\u00A0/g, ' ')
+    .replace(/[.,]00\b/g, '')
+    .trim();
+  const digits = cleaned.replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  const val = parseInt(digits, 10);
+  return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+export function parseApplePayPayload(
+  ap: ApplePayDeepLink,
+  wallets: WalletWithBalance[],
+  categories: Category[],
+): ParsedTx {
+  const amount = parseApplePayAmount(ap.amountRaw);
+  const cardLower = ap.card.toLowerCase();
+  const merchantText = [ap.merchant, ap.name].filter(Boolean).join(' ').trim();
+  const merchantLower = merchantText.toLowerCase();
+
+  // 1. Ưu tiên khớp tên ví trùng với tên thẻ Apple Pay
+  let walletId: number | null = null;
+  if (cardLower) {
+    const direct = wallets.find(
+      (w) => cardLower.includes(w.name.toLowerCase()) || w.name.toLowerCase().includes(cardLower),
+    );
+    if (direct) walletId = direct.id;
+    else walletId = detectWalletId(cardLower, wallets);
+  }
+  if (walletId == null) {
+    const fallback =
+      wallets.find((w) => w.type === 'credit') ??
+      wallets.find((w) => w.type === 'bank') ??
+      wallets[0];
+    walletId = fallback?.id ?? null;
+  }
+
+  // 2. Đoán danh mục từ tên cửa hàng / điểm bán hàng
+  const categoryId = detectCategoryId(merchantLower, 'expense', categories);
+
+  // 3. Ghi chú gọn đẹp
+  const note = (ap.merchant || ap.name || 'Apple Pay').slice(0, 70);
+
+  return {
+    type: 'expense',
+    amount,
+    wallet_id: walletId,
+    category_id: categoryId,
+    note,
+    date: getTodayISO(),
+    time: getNowTimeHHMM(),
+  };
+}
+
+export function extractTextFromDeepLink(
+  url: string,
+): { text: string; appName?: string; walletName?: string; autoSave: boolean } | null {
+  if (!url) return null;
+  const qIndex = url.indexOf('?');
+  const pathPart = qIndex === -1 ? url.toLowerCase() : url.slice(0, qIndex).toLowerCase();
+  const params = parseQueryParams(url);
+  const text = (params.get('text') ?? params.get('msg') ?? params.get('raw') ?? params.get('notification') ?? '').trim();
+  if (!text) return null;
+  let appName = (params.get('app') ?? params.get('source') ?? '').trim() || undefined;
+  if (!appName) {
+    if (pathPart.includes('momo')) appName = 'momo';
+    else if (pathPart.includes('vcb')) appName = 'vietcombank';
+  }
+  const walletName = (params.get('wallet') ?? '').trim() || undefined;
+  const autoSave = params.get('save') === '1' || params.get('autosave') === '1';
+  return { text, appName, walletName, autoSave };
+}
+
+export async function scanReceiptImageBase64(base64: string, mimeType = 'image/jpeg'): Promise<string> {
+  const form = new FormData();
+  form.append('apikey', 'helloworld');
+  form.append('base64Image', `data:${mimeType};base64,${base64}`);
+  form.append('OCREngine', '2');
+  form.append('scale', 'true');
+  form.append('isTable', 'true');
+
+  const res = await fetch('https://api.ocr.space/parse/image', {
+    method: 'POST',
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(`Lỗi máy chủ OCR (${res.status}). Vui lòng thử lại.`);
+  }
+  const json = await res.json();
+  if (json?.IsErroredOnProcessing) {
+    const msg = Array.isArray(json.ErrorMessage) ? json.ErrorMessage.join(', ') : String(json.ErrorMessage || 'Không đọc được ảnh');
+    throw new Error(msg);
+  }
+  const text = (json?.ParsedResults ?? [])
+    .map((r: any) => String(r?.ParsedText ?? ''))
+    .join('\n')
+    .trim();
+  return text;
 }

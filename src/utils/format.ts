@@ -71,6 +71,21 @@ export function isValidISODate(iso: string): boolean {
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
+export function formatFullDateVN(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dow = new Date(y, m - 1, d).getDay();
+  const names = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  return `${names[dow]}, ${d} Tháng ${m}, ${y}`;
+}
+
+export function formatDateSectionHeader(iso: string): { primary: string; secondary?: string } {
+  const today = getTodayISO();
+  const full = formatFullDateVN(iso);
+  if (iso === today) return { primary: 'Hôm nay', secondary: full };
+  if (iso === shiftDateISO(today, -1)) return { primary: 'Hôm qua', secondary: full };
+  return { primary: full };
+}
+
 export function formatDateHeader(iso: string): string {
   const today = getTodayISO();
   if (iso === today) return 'Hôm nay';

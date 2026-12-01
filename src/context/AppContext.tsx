@@ -1,13 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Text, View } from 'react-native';
-import { Category, TransactionType, TransactionWithDetails, WalletWithBalance } from '../types';
+import { Category, TransactionType, TransactionWithDetails, UserProfile, WalletWithBalance } from '../types';
 import {
-  createTransaction, getCategories, getThemeMode, getWalletsWithBalance, initDatabase,
-  setThemeMode as persistThemeMode,
+  createTransaction, DEFAULT_USER_PROFILE, getCategories, getThemeMode, getUserProfile,
+  getWalletsWithBalance, initDatabase, setThemeMode as persistThemeMode, setUserProfile as persistUserProfile,
 } from '../db/database';
 import { formatVND, getMonthKey } from '../utils/format';
 import { ThemeColors, ThemeMode, themes } from '../constants/theme';
-import { extractTextFromDeepLink, ParsedTx, parseNotificationText } from '../utils/txParser';
+import {
+  extractApplePayFromDeepLink,
+  extractTextFromDeepLink,
+  parseApplePayPayload,
+  ParsedTx,
+  parseNotificationText,
+} from '../utils/txParser';
 
 export interface TxModalState {
   visible: boolean;
@@ -32,6 +38,11 @@ interface Ctx {
   toggleTheme: () => void;
   shortcutBaseUrl: string;
   lastReceivedUrl: string | null;
+  profile: UserProfile;
+  updateProfile: (next: UserProfile) => Promise<void>;
+  accountModalOpen: boolean;
+  openAccountModal: () => void;
+  closeAccountModal: () => void;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -63,6 +74,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
   const [shortcutBaseUrl, setShortcutBaseUrl] = useState('sochitieu://auto?text=');
   const [lastReceivedUrl, setLastReceivedUrl] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile>({ ...DEFAULT_USER_PROFILE });
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
 
   const walletsRef = useRef<WalletWithBalance[]>([]);
   const categoriesRef = useRef<Category[]>([]);
@@ -88,6 +101,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      const applePay = extractApplePayFromDeepLink(url);
+      if (applePay) {
+        lastHandledRef.current = { url, at: now };
+        const parsed = parseApplePayPayload(applePay, walletsRef.current, categoriesRef.current);
+        if (applePay.autoSave && parsed.amount && parsed.amount > 0 && parsed.wallet_id != null) {
+          try {
+            await createTransaction({
+              type: parsed.type,
+              amount: parsed.amount,
+              fee: 0,
+              wallet_id: parsed.wallet_id,
+              to_wallet_id: null,
+              category_id: parsed.category_id,
+              note: parsed.note,
+              date: parsed.date,
+              time: parsed.time,
+            });
+            await refreshAll();
+            Alert.alert('Đã tự động ghi Apple Pay', `Chi tiêu: ${formatVND(parsed.amount)}\n${parsed.note}`);
+            return;
+          } catch {
+            // Fallback: mở popup nếu lưu tự động lỗi
+          }
+        }
+        setTxModal({ visible: true, editing: null, initialType: 'expense', prefill: parsed });
+        return;
+      }
+
       const extracted = extractTextFromDeepLink(url);
       if (!extracted) {
         if (fromEvent || url.toLowerCase().includes('auto') || url.toLowerCase().includes('text=')) {
@@ -100,7 +141,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       lastHandledRef.current = { url, at: now };
 
-      const parsed = parseNotificationText(extracted.text, walletsRef.current, categoriesRef.current);
+      const parsed = parseNotificationText(extracted.text, walletsRef.current, categoriesRef.current, {
+        appName: extracted.appName,
+        walletName: extracted.walletName,
+      });
       if (extracted.autoSave && parsed.amount && parsed.amount > 0 && parsed.wallet_id != null) {
         try {
           await createTransaction({
@@ -135,9 +179,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await initDatabase();
         const savedTheme = await getThemeMode();
         if (savedTheme) setThemeModeState(savedTheme);
+        const savedProfile = await getUserProfile();
+        setProfile(savedProfile);
         await refreshAll();
         const initialUrl = await Linking.getInitialURL();
-        setShortcutBaseUrl(buildShortcutBaseUrl(initialUrl));
+        setShortcutBaseUrl(buildShortcutBaseUrl(initialUrl ?? null));
         setReady(true);
         if (initialUrl) handleIncomingUrl(initialUrl);
       } catch (e: any) {
@@ -176,14 +222,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const closeTxModal = useCallback(() => setTxModal((s) => ({ ...s, visible: false, prefill: null })), []);
 
+  const updateProfile = useCallback(async (next: UserProfile) => {
+    setProfile(next);
+    await persistUserProfile(next);
+  }, []);
+  const openAccountModal = useCallback(() => setAccountModalOpen(true), []);
+  const closeAccountModal = useCallback(() => setAccountModalOpen(false), []);
+
   const value = useMemo(
     () => ({
       wallets, categories, selectedMonth, setSelectedMonth, refreshKey, refreshAll,
-      txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme, shortcutBaseUrl, lastReceivedUrl,
+      txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
+      shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
+      accountModalOpen, openAccountModal, closeAccountModal,
     }),
     [
       wallets, categories, selectedMonth, refreshKey, refreshAll,
-      txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme, shortcutBaseUrl, lastReceivedUrl,
+      txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
+      shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
+      accountModalOpen, openAccountModal, closeAccountModal,
     ],
   );
 

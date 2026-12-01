@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInp
 import { Ionicons } from '@expo/vector-icons';
 import { WalletType, WalletWithBalance } from '../types';
 import { useApp } from '../context/AppContext';
-import { colorPalette, iconPalette } from '../constants/theme';
+import { colorPalette } from '../constants/theme';
 import { WALLET_TYPE_ICON, WALLET_TYPE_LABEL } from '../constants/defaults';
 import { createWallet, deleteWallet, updateWallet } from '../db/database';
 import { formatVND, parseAmountInput } from '../utils/format';
@@ -16,6 +16,7 @@ interface Props {
 }
 
 const WTYPES = Object.keys(WALLET_TYPE_LABEL) as WalletType[];
+const WALLET_ICONS = ['wallet', 'cash', 'card', 'phone-portrait', 'business'];
 
 export default function WalletModal({ visible, wallet, onClose, onSaved }: Props) {
   const { theme } = useApp();
@@ -84,7 +85,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
           <TouchableOpacity onPress={onClose} style={{ backgroundColor: theme.cardSoft, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 14 }}>
             <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '700' }}>Hủy</Text>
           </TouchableOpacity>
-          <Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>{wallet ? 'Sửa ví ✨' : 'Ví mới ✨'}</Text>
+          <Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>{wallet ? 'Sửa ví' : 'Ví mới'}</Text>
           <TouchableOpacity onPress={save} style={{ backgroundColor: theme.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 14 }}>
             <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>Lưu</Text>
           </TouchableOpacity>
@@ -143,7 +144,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
 
           <Text style={label}>BIỂU TƯỢNG</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {iconPalette.map((i) => (
+            {WALLET_ICONS.map((i) => (
               <TouchableOpacity
                 key={i}
                 onPress={() => setIcon(i)}

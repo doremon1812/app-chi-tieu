@@ -69,3 +69,10 @@ export interface BackupPayload {
   categories: Category[];
   transactions: Transaction[];
 }
+
+export interface UserProfile {
+  name: string;
+  avatarUri: string | null;
+  avatarIcon: string;
+  avatarColor: string;
+}

@@ -24,7 +24,14 @@
                          },
                  "plugins":  [
                                  "expo-sqlite",
-                                 "expo-sharing"
+                                 "expo-sharing",
+                                 [
+                                     "expo-image-picker",
+                                     {
+                                         "photosPermission":  "Cho phép Sổ Chi Tiêu truy cập thư viện ảnh để chọn ảnh đại diện.",
+                                         "cameraPermission":  "Cho phép Sổ Chi Tiêu sử dụng camera để chụp ảnh đại diện."
+                                     }
+                                 ]
                              ],
                  "scheme":  "sochitieu"
              }
