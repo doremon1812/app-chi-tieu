@@ -19,6 +19,7 @@ export interface Category {
   type: TransactionType;
   icon: string;
   color: string;
+  sort_order?: number;
 }
 export interface Transaction {
   id: number;

@@ -8,7 +8,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { TransactionWithDetails } from '../types';
 import { ThemeColors } from '../constants/theme';
@@ -73,26 +72,14 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
             style={{
               backgroundColor: theme.card,
               borderRadius: 22,
-              padding: 28,
+              paddingVertical: 28,
+              paddingHorizontal: 24,
               alignItems: 'center',
               marginTop: 4,
               borderWidth: 1,
               borderColor: theme.border,
             }}
           >
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 20,
-                backgroundColor: theme.primarySoft,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 12,
-              }}
-            >
-              <Ionicons name="receipt-outline" size={26} color={theme.primary} />
-            </View>
             <Text style={{ textAlign: 'center', color: theme.text, fontWeight: '700', fontSize: 15 }}>
               Chưa có giao dịch trong tháng này
             </Text>

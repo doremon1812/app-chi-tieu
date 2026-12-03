@@ -26,10 +26,13 @@ async function seedDefaults(db: SQLite.SQLiteDatabase) {
   }
   const c = await db.getFirstAsync<{ c: number }>('SELECT COUNT(*) AS c FROM categories');
   if (!c || c.c === 0) {
+    const orderByType: Record<string, number> = {};
     for (const x of DEFAULT_CATEGORIES) {
+      const nextOrder = orderByType[x.type] ?? 0;
+      orderByType[x.type] = nextOrder + 1;
       await db.runAsync(
-        'INSERT INTO categories (name, type, icon, color) VALUES (?, ?, ?, ?)',
-        x.name, x.type, x.icon, x.color,
+        'INSERT INTO categories (name, type, icon, color, sort_order) VALUES (?, ?, ?, ?, ?)',
+        x.name, x.type, x.icon, x.color, nextOrder,
       );
     }
   }
@@ -53,7 +56,8 @@ export async function initDatabase(): Promise<void> {
       name TEXT NOT NULL,
       type TEXT NOT NULL,
       icon TEXT NOT NULL DEFAULT 'ellipsis-horizontal',
-      color TEXT NOT NULL DEFAULT '#64748B'
+      color TEXT NOT NULL DEFAULT '#64748B',
+      sort_order INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS transactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,6 +79,11 @@ export async function initDatabase(): Promise<void> {
   const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions)');
   if (!cols.some((c) => c.name === 'time')) {
     await db.execAsync("ALTER TABLE transactions ADD COLUMN time TEXT NOT NULL DEFAULT ''");
+  }
+  const catCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(categories)');
+  if (!catCols.some((c) => c.name === 'sort_order')) {
+    await db.execAsync('ALTER TABLE categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
+    await db.execAsync('UPDATE categories SET sort_order = id WHERE sort_order = 0');
   }
   await seedDefaults(db);
 }
@@ -129,18 +138,30 @@ export async function deleteWallet(id: number): Promise<'deleted' | 'archived'> 
 // ---------- Categories ----------
 export async function getCategories(type?: TransactionType): Promise<Category[]> {
   const db = await getDb();
-  if (type) return db.getAllAsync<Category>('SELECT * FROM categories WHERE type=? ORDER BY id', type);
-  return db.getAllAsync<Category>('SELECT * FROM categories ORDER BY type, id');
+  if (type) return db.getAllAsync<Category>('SELECT * FROM categories WHERE type=? ORDER BY sort_order ASC, id ASC', type);
+  return db.getAllAsync<Category>('SELECT * FROM categories ORDER BY type, sort_order ASC, id ASC');
 }
 
 export async function createCategory(c: Omit<Category, 'id'>): Promise<void> {
   const db = await getDb();
-  await db.runAsync('INSERT INTO categories (name, type, icon, color) VALUES (?, ?, ?, ?)', c.name, c.type, c.icon, c.color);
+  await db.runAsync(
+    'INSERT INTO categories (name, type, icon, color, sort_order) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE type = ?))',
+    c.name, c.type, c.icon, c.color, c.type,
+  );
 }
 
 export async function updateCategory(id: number, c: Omit<Category, 'id'>): Promise<void> {
   const db = await getDb();
   await db.runAsync('UPDATE categories SET name=?, type=?, icon=?, color=? WHERE id=?', c.name, c.type, c.icon, c.color, id);
+}
+
+export async function updateCategoriesOrder(orderedIds: number[]): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < orderedIds.length; i++) {
+      await db.runAsync('UPDATE categories SET sort_order=? WHERE id=?', i, orderedIds[i]);
+    }
+  });
 }
 
 export async function deleteCategory(id: number): Promise<void> {
@@ -492,7 +513,11 @@ export async function restoreFromPayload(p: BackupPayload): Promise<void> {
       );
     }
     for (const c of p.categories) {
-      await db.runAsync('INSERT INTO categories (id, name, type, icon, color) VALUES (?, ?, ?, ?, ?)', c.id, c.name, c.type, c.icon, c.color);
+      const sortOrder = typeof c.sort_order === 'number' ? c.sort_order : c.id;
+      await db.runAsync(
+        'INSERT INTO categories (id, name, type, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
+        c.id, c.name, c.type, c.icon, c.color, sortOrder,
+      );
     }
     for (const t of p.transactions) {
       await db.runAsync(

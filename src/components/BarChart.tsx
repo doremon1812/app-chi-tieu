@@ -35,7 +35,7 @@ export default function BarChart({ groups, seriesColors, height = 180, showEvery
   if (!hasData) {
     return (
       <View style={{ alignItems: 'center', paddingVertical: 24 }}>
-        <Text style={{ color: theme.textSecondary }}>Chưa có dữ liệu ✨</Text>
+        <Text style={{ color: theme.textSecondary }}>Chưa có dữ liệu</Text>
       </View>
     );
   }

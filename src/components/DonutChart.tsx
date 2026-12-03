@@ -17,7 +17,7 @@ export default function DonutChart({ data, label }: { data: CategoryStat[]; labe
   if (total <= 0) {
     return (
       <View style={{ alignItems: 'center', paddingVertical: 24 }}>
-        <Text style={{ color: theme.textSecondary }}>Chưa có dữ liệu trong tháng này ✨</Text>
+        <Text style={{ color: theme.textSecondary }}>Chưa có dữ liệu trong tháng này</Text>
       </View>
     );
   }

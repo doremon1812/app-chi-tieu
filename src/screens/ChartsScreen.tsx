@@ -52,7 +52,6 @@ interface ChartMonthData {
 
 const ChartMonthPage = memo(function ChartMonthPage({
   width,
-  monthKey,
   data,
   type,
   onChangeType,
@@ -62,7 +61,6 @@ const ChartMonthPage = memo(function ChartMonthPage({
   isActive,
 }: {
   width: number;
-  monthKey: string;
   data: ChartMonthData | undefined;
   type: TransactionType;
   onChangeType: (t: TransactionType) => void;
@@ -84,8 +82,6 @@ const ChartMonthPage = memo(function ChartMonthPage({
   const dailyCmp = data?.dailyCmp ?? [];
   const weekly = data?.weekly ?? [];
   const yearly = data?.yearly ?? [];
-  const year = monthKey.slice(0, 4);
-  const monthNum = Number(monthKey.slice(5, 7));
 
   const card = {
     backgroundColor: theme.card,
@@ -105,10 +101,10 @@ const ChartMonthPage = memo(function ChartMonthPage({
       : yearly.map((m) => ({ label: `T${Number(m.monthKey.slice(5))}`, values: [m.income, m.expense] }));
 
   const comparisonTitle = periodMode === 'day'
-    ? `Thu – Chi theo ngày T${monthNum}/${year}`
+    ? 'Thu – Chi theo ngày'
     : periodMode === 'week'
-      ? `Thu – Chi 4 tuần T${monthNum}/${year}`
-      : `Thu – Chi 12 tháng năm ${year}`;
+      ? 'Thu – Chi theo tuần'
+      : 'Thu – Chi theo tháng';
 
   return (
     <View style={{ width, flex: 1 }}>
@@ -342,7 +338,6 @@ export default function ChartsScreen() {
         renderItem={({ item: monthKey }) => (
           <ChartMonthPage
             width={width}
-            monthKey={monthKey}
             data={cache[`${monthKey}-${type}`]}
             type={type}
             onChangeType={setType}

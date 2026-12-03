@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   ScrollView,
   Text,
@@ -16,7 +18,8 @@ import { useApp } from '../context/AppContext';
 import { Category, TransactionType } from '../types';
 import { getTypeColor } from '../constants/theme';
 import { TYPE_LABEL } from '../constants/defaults';
-import { createCategory, deleteCategory, updateCategory } from '../db/database';
+import { createCategory, deleteCategory, updateCategoriesOrder, updateCategory } from '../db/database';
+import { impactLight, selection } from '../utils/haptics';
 
 const TYPES: TransactionType[] = ['expense', 'income', 'transfer'];
 
@@ -185,6 +188,183 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
   const [newName, setNewName] = useState('');
   const [selectedIcon, setSelectedIcon] = useState<IconChoice>(ICON_GROUPS[0].items[0]);
 
+  // Drag-to-reorder state
+  const [orderedList, setOrderedList] = useState<Category[]>(() =>
+    categories.filter((c) => c.type === 'expense'),
+  );
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const orderedListRef = useRef<Category[]>(orderedList);
+  const initialOrderRef = useRef<number[]>([]);
+  const draggingRef = useRef(false);
+  const dragIndexRef = useRef(-1);
+  const anchorYRef = useRef(0);
+  const touchPageYRef = useRef(0);
+  const rowHeightRef = useRef(59);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const responderActiveRef = useRef(false);
+  const suppressPressRef = useRef(false);
+  const dragY = useRef(new Animated.Value(0)).current;
+  const dragScale = useRef(new Animated.Value(1)).current;
+
+  const isDragging = draggingId !== null;
+
+  useEffect(() => {
+    if (draggingRef.current) return;
+    const filtered = categories.filter((c) => c.type === catType);
+    setOrderedList(filtered);
+    orderedListRef.current = filtered;
+  }, [categories, catType]);
+
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearLongPressTimer(), [clearLongPressTimer]);
+
+  const activateDrag = useCallback(
+    (index: number, pageY: number) => {
+      const list = orderedListRef.current;
+      if (list.length <= 1 || index < 0 || index >= list.length) return;
+      clearLongPressTimer();
+      draggingRef.current = true;
+      suppressPressRef.current = true;
+      dragIndexRef.current = index;
+      anchorYRef.current = pageY;
+      initialOrderRef.current = list.map((c) => c.id);
+      dragY.setValue(0);
+      Animated.spring(dragScale, {
+        toValue: 1.02,
+        useNativeDriver: true,
+        speed: 30,
+        bounciness: 0,
+      }).start();
+      impactLight();
+      setDraggingId(list[index].id);
+    },
+    [clearLongPressTimer, dragScale, dragY],
+  );
+
+  const finishDrag = useCallback(async () => {
+    clearLongPressTimer();
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    responderActiveRef.current = false;
+    dragIndexRef.current = -1;
+    dragY.setValue(0);
+    Animated.spring(dragScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 30,
+      bounciness: 0,
+    }).start();
+    setDraggingId(null);
+
+    const finalIds = orderedListRef.current.map((c) => c.id);
+    const prevIds = initialOrderRef.current;
+    const changed =
+      finalIds.length === prevIds.length &&
+      finalIds.some((id, idx) => id !== prevIds[idx]);
+
+    setTimeout(() => {
+      suppressPressRef.current = false;
+    }, 120);
+
+    if (changed) {
+      await updateCategoriesOrder(finalIds);
+      await refreshAll();
+    }
+  }, [clearLongPressTimer, dragScale, dragY, refreshAll]);
+
+  const finishDragRef = useRef(finishDrag);
+  finishDragRef.current = finishDrag;
+
+  const handleDragMove = useCallback(
+    (pageY: number) => {
+      if (!draggingRef.current) return;
+      const rowH = rowHeightRef.current || 59;
+      let list = orderedListRef.current;
+      let curIdx = dragIndexRef.current;
+      if (curIdx < 0 || curIdx >= list.length) return;
+
+      let offset = pageY - anchorYRef.current;
+      let swapped = false;
+
+      while (offset >= rowH * 0.5 && curIdx < list.length - 1) {
+        if (!swapped) list = [...list];
+        const tmp = list[curIdx];
+        list[curIdx] = list[curIdx + 1];
+        list[curIdx + 1] = tmp;
+        curIdx += 1;
+        anchorYRef.current += rowH;
+        offset = pageY - anchorYRef.current;
+        swapped = true;
+      }
+
+      while (offset <= -rowH * 0.5 && curIdx > 0) {
+        if (!swapped) list = [...list];
+        const tmp = list[curIdx];
+        list[curIdx] = list[curIdx - 1];
+        list[curIdx - 1] = tmp;
+        curIdx -= 1;
+        anchorYRef.current -= rowH;
+        offset = pageY - anchorYRef.current;
+        swapped = true;
+      }
+
+      const minOffset = curIdx === 0 ? -rowH * 0.35 : -rowH * 0.8;
+      const maxOffset = curIdx === list.length - 1 ? rowH * 0.35 : rowH * 0.8;
+      const clamped = Math.max(minOffset, Math.min(maxOffset, offset));
+      dragY.setValue(clamped);
+
+      if (swapped) {
+        dragIndexRef.current = curIdx;
+        orderedListRef.current = list;
+        setOrderedList(list);
+        selection();
+      }
+    },
+    [dragY],
+  );
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => draggingRef.current,
+        onStartShouldSetPanResponderCapture: () => false,
+        onMoveShouldSetPanResponder: () => draggingRef.current,
+        onMoveShouldSetPanResponderCapture: (_, gestureState) => {
+          if (draggingRef.current) {
+            responderActiveRef.current = true;
+            return true;
+          }
+          if (
+            longPressTimerRef.current &&
+            (Math.abs(gestureState.dy) > 8 || Math.abs(gestureState.dx) > 8)
+          ) {
+            clearLongPressTimer();
+          }
+          return false;
+        },
+        onPanResponderGrant: () => {
+          responderActiveRef.current = true;
+        },
+        onPanResponderMove: (evt) => {
+          handleDragMove(evt.nativeEvent.pageY);
+        },
+        onPanResponderRelease: () => {
+          void finishDragRef.current();
+        },
+        onPanResponderTerminate: () => {
+          void finishDragRef.current();
+        },
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [clearLongPressTimer, handleDragMove],
+  );
+
   const openAdd = () => {
     setEditingCat(null);
     setNewType(catType);
@@ -200,6 +380,7 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
   };
 
   const openEdit = (c: Category) => {
+    if (draggingRef.current || suppressPressRef.current) return;
     setEditingCat(c);
     setNewType(c.type);
     setNewName(c.name);
@@ -231,6 +412,7 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
   };
 
   const delCat = (id: number, name: string) => {
+    if (draggingRef.current) return;
     Alert.alert('Xóa danh mục', `Xóa "${name}"? Giao dịch cũ vẫn được giữ lại.`, [
       { text: 'Hủy', style: 'cancel' },
       {
@@ -245,6 +427,10 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
   };
 
   const handleClose = () => {
+    clearLongPressTimer();
+    draggingRef.current = false;
+    responderActiveRef.current = false;
+    setDraggingId(null);
     setFormOpen(false);
     setEditingCat(null);
     onClose();
@@ -496,7 +682,11 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
                 </View>
               </View>
 
-              <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}>
+              <ScrollView
+                scrollEnabled={!isDragging}
+                onScrollBeginDrag={clearLongPressTimer}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}
+              >
                 <View
                   style={{
                     backgroundColor: theme.card,
@@ -512,7 +702,7 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
                       backgroundColor: theme.cardSoft,
                       borderRadius: 14,
                       padding: 4,
-                      marginBottom: 12,
+                      marginBottom: 10,
                       borderWidth: 1,
                       borderColor: theme.border,
                     }}
@@ -520,7 +710,10 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
                     {TYPES.map((t) => (
                       <TouchableOpacity
                         key={t}
-                        onPress={() => setCatType(t)}
+                        onPress={() => {
+                          clearLongPressTimer();
+                          setCatType(t);
+                        }}
                         style={{
                           flex: 1,
                           paddingVertical: 8,
@@ -542,36 +735,146 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
                     ))}
                   </View>
 
-                  {categories.filter((c) => c.type === catType).map((c, idx) => (
-                    <View key={c.id}>
-                      {idx > 0 && <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 48 }} />}
-                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
-                        <TouchableOpacity
-                          onPress={() => openEdit(c)}
-                          activeOpacity={0.65}
-                          style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
-                        >
-                          <View
+                  {orderedList.length > 1 && (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: theme.textSecondary,
+                        marginBottom: 6,
+                        textAlign: 'center',
+                      }}
+                    >
+                      Giữ đè danh mục để kéo đổi vị trí
+                    </Text>
+                  )}
+
+                  {orderedList.length === 0 ? (
+                    <Text
+                      style={{
+                        textAlign: 'center',
+                        color: theme.textSecondary,
+                        paddingVertical: 20,
+                        fontSize: 13,
+                      }}
+                    >
+                      Chưa có danh mục nào
+                    </Text>
+                  ) : (
+                    <View {...panResponder.panHandlers}>
+                      {orderedList.map((c, idx) => {
+                        const isDraggingThis = draggingId === c.id;
+                        return (
+                          <Animated.View
+                            key={c.id}
+                            onLayout={
+                              idx === 0
+                                ? (e) => {
+                                    const h = e.nativeEvent.layout.height;
+                                    if (h > 20) rowHeightRef.current = h;
+                                  }
+                                : undefined
+                            }
                             style={{
-                              width: 38,
-                              height: 38,
-                              borderRadius: 12,
-                              backgroundColor: c.color + '20',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              marginRight: 12,
+                              zIndex: isDraggingThis ? 10 : 1,
+                              elevation: isDraggingThis ? 6 : 0,
+                              backgroundColor: isDraggingThis ? theme.cardSoft : theme.card,
+                              borderRadius: isDraggingThis ? 14 : 0,
+                              borderWidth: isDraggingThis ? 1 : 0,
+                              borderColor: isDraggingThis ? theme.primary + '55' : 'transparent',
+                              paddingHorizontal: isDraggingThis ? 6 : 0,
+                              marginHorizontal: isDraggingThis ? -6 : 0,
+                              shadowColor: '#000',
+                              shadowOpacity: isDraggingThis ? 0.14 : 0,
+                              shadowRadius: isDraggingThis ? 8 : 0,
+                              shadowOffset: { width: 0, height: isDraggingThis ? 4 : 0 },
+                              transform: isDraggingThis
+                                ? [{ translateY: dragY }, { scale: dragScale }]
+                                : undefined,
                             }}
                           >
-                            <Ionicons name={c.icon as any} size={18} color={c.color} />
-                          </View>
-                          <Text style={{ flex: 1, color: theme.text, fontWeight: '600', fontSize: 15 }}>{c.name}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => delCat(c.id, c.name)} hitSlop={10} style={{ paddingLeft: 10 }}>
-                          <Ionicons name="trash-outline" size={18} color={theme.expense} />
-                        </TouchableOpacity>
-                      </View>
+                            {idx > 0 && !isDraggingThis && (
+                              <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 48 }} />
+                            )}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10 }}>
+                              <TouchableOpacity
+                                onPress={() => openEdit(c)}
+                                onPressIn={(e) => {
+                                  suppressPressRef.current = false;
+                                  if (orderedListRef.current.length <= 1) return;
+                                  touchPageYRef.current = e.nativeEvent.pageY;
+                                  clearLongPressTimer();
+                                  longPressTimerRef.current = setTimeout(() => {
+                                    activateDrag(idx, touchPageYRef.current);
+                                  }, 220);
+                                }}
+                                onPressOut={() => {
+                                  clearLongPressTimer();
+                                  if (draggingRef.current && !responderActiveRef.current) {
+                                    void finishDrag();
+                                  }
+                                }}
+                                activeOpacity={0.65}
+                                style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                              >
+                                <View
+                                  style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 12,
+                                    backgroundColor: c.color + '20',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginRight: 12,
+                                  }}
+                                >
+                                  <Ionicons name={c.icon as any} size={18} color={c.color} />
+                                </View>
+                                <Text style={{ flex: 1, color: theme.text, fontWeight: '600', fontSize: 15 }}>
+                                  {c.name}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => delCat(c.id, c.name)}
+                                hitSlop={10}
+                                style={{ paddingLeft: 10, paddingRight: orderedList.length > 1 ? 6 : 0 }}
+                              >
+                                <Ionicons name="trash-outline" size={18} color={theme.expense} />
+                              </TouchableOpacity>
+                              {orderedList.length > 1 && (
+                                <View
+                                  onTouchStart={(e) => {
+                                    activateDrag(idx, e.nativeEvent.pageY);
+                                  }}
+                                  onTouchEnd={() => {
+                                    if (draggingRef.current && !responderActiveRef.current) {
+                                      void finishDrag();
+                                    }
+                                  }}
+                                  onTouchCancel={() => {
+                                    if (draggingRef.current && !responderActiveRef.current) {
+                                      void finishDrag();
+                                    }
+                                  }}
+                                  style={{
+                                    paddingLeft: 6,
+                                    paddingVertical: 6,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Ionicons
+                                    name="reorder-three-outline"
+                                    size={20}
+                                    color={isDraggingThis ? theme.primary : theme.textSecondary}
+                                  />
+                                </View>
+                              )}
+                            </View>
+                          </Animated.View>
+                        );
+                      })}
                     </View>
-                  ))}
+                  )}
                 </View>
 
                 {/* Banner to Thêm danh mục mới nằm ngay dưới danh sách */}
