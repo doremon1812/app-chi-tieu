@@ -361,7 +361,7 @@ function Row({ label, value, color, labelColor, bold }: { label: string; value: 
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 }}>
       <Text style={{ color: labelColor }}>{label}</Text>
-      <Text style={{ color, fontWeight: bold ? '800' : '700' }}>{value}</Text>
+      <Text style={{ color, fontWeight: bold ? '800' : '700', fontVariant: ['tabular-nums'] }}>{value}</Text>
     </View>
   );
 }

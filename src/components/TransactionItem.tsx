@@ -1,12 +1,17 @@
-import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import React, { memo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { TransactionWithDetails } from '../types';
 import { useApp } from '../context/AppContext';
 import { getTypeColor } from '../constants/theme';
 import { formatVND } from '../utils/format';
 
-export default function TransactionItem({ tx, onPress }: { tx: TransactionWithDetails; onPress?: () => void }) {
+interface TransactionItemProps {
+  tx: TransactionWithDetails;
+  onPress?: () => void;
+}
+
+const TransactionItem = memo(function TransactionItem({ tx, onPress }: TransactionItemProps) {
   const { theme } = useApp();
   const typeColor = getTypeColor(theme);
   const isTransfer = tx.type === 'transfer';
@@ -28,42 +33,83 @@ export default function TransactionItem({ tx, onPress }: { tx: TransactionWithDe
   const formattedAmount = sign ? `${sign} ${formatVND(tx.amount)}` : formatVND(tx.amount);
 
   return (
-    <TouchableOpacity
+    <Pressable
       onPress={onPress}
-      activeOpacity={0.65}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13 }}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
-      <View
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: 14,
-          backgroundColor: color + '1E',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginRight: 12,
-        }}
-      >
+      <View style={[styles.iconBox, { backgroundColor: color + '1E' }]}>
         <Ionicons name={icon} size={21} color={color} />
       </View>
-      <View style={{ flex: 1, marginRight: 10 }}>
-        <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }} numberOfLines={1}>
+      <View style={styles.content}>
+        <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={{ color: theme.textSecondary, fontSize: 12, marginTop: 3 }} numberOfLines={1}>
+        <Text style={[styles.subtitle, { color: theme.textSecondary }]} numberOfLines={1}>
           {subParts.join('  •  ')}
         </Text>
       </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Text style={{ color: amountColor, fontWeight: '700', fontSize: 15 }}>
+      <View style={styles.right}>
+        <Text style={[styles.amount, { color: amountColor }]}>
           {formattedAmount}
         </Text>
         {isTransfer && tx.fee > 0 && (
-          <View style={{ backgroundColor: theme.warning + '22', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2, marginTop: 3 }}>
-            <Text style={{ color: theme.warning, fontSize: 10, fontWeight: '700' }}>Phí {formatVND(tx.fee)}</Text>
+          <View style={[styles.feeBadge, { backgroundColor: theme.warning + '22' }]}>
+            <Text style={[styles.feeText, { color: theme.warning }]}>Phí {formatVND(tx.fee)}</Text>
           </View>
         )}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
-}
+});
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+  },
+  pressed: {
+    opacity: 0.65,
+  },
+  iconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  content: {
+    flex: 1,
+    marginRight: 10,
+  },
+  title: {
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  subtitle: {
+    fontSize: 12,
+    marginTop: 3,
+  },
+  right: {
+    alignItems: 'flex-end',
+  },
+  amount: {
+    fontWeight: '700',
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  feeBadge: {
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginTop: 3,
+  },
+  feeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+});
+
+export default TransactionItem;

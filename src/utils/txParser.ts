@@ -77,7 +77,7 @@ const CATEGORY_HINTS: { categoryNames: string[]; keywords: string[] }[] = [
 
 function isIgnoredNumberContext(textBefore: string): boolean {
   const tail = textBefore.slice(-36).toLowerCase();
-  return /(số dư|so du|\bsd\s*:|\bsd\s+|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|nhận đến|\btk\b|\bstk\b|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|ref|sđt|sdt|#)\s*[:.]?\s*$/i.test(tail);
+  return /(số dư cuối|so du cuoi|số dư|so du|\bsd\s*:|\bsd\s+|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|nhận đến|\btk\b|\bstk\b|tài khoản thanh toán|tai khoan thanh toan|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|ref|sđt|sdt|#)\s*[:.]?\s*$/i.test(tail);
 }
 
 function parseDigits(raw: string): number | null {
@@ -202,7 +202,7 @@ function extractNote(rawText: string): string {
   if (toLine && toLine[1]) {
     return `Tới ${toLine[1].trim()}`.slice(0, 70);
   }
-  const explicit = rawText.match(/(?:nội dung|noi dung|lời nhắn|loi nhan|\bnd\b|tại|tai|đến|den|từ|tu)\s*[:.]\s*([^\n\r]{2,70})/i);
+  const explicit = rawText.match(/(?:nội dung giao dịch|noi dung giao dich|nội dung|noi dung|lời nhắn|loi nhan|\bnd\b|tại|tai|đến|den|từ|tu)\s*[:.]\s*([^\n\r]{2,70})/i);
   if (explicit && explicit[1]) {
     return explicit[1].trim().replace(/\s+/g, ' ').slice(0, 70);
   }
@@ -424,6 +424,7 @@ export function extractTextFromDeepLink(
   if (!appName) {
     if (pathPart.includes('momo')) appName = 'momo';
     else if (pathPart.includes('vcb')) appName = 'vietcombank';
+    else if (pathPart.includes('bidv')) appName = 'bidv';
   }
   const walletName = (params.get('wallet') ?? '').trim() || undefined;
   const autoSave = params.get('save') === '1' || params.get('autosave') === '1';

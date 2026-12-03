@@ -20,14 +20,16 @@ const SHORTCUT_LINK = 'sochitieu://auto?text=';
 const APPLE_PAY_LINK = 'sochitieu://applepay?amount=&merchant=&card=&name=';
 const MOMO_NOTIFY_LINK = 'sochitieu://momo?text=';
 const VCB_NOTIFY_LINK = 'sochitieu://vcb?text=';
+const BIDV_NOTIFY_LINK = 'sochitieu://bidv?text=';
 
 const ICLOUD_BACKTAP_URL = 'https://www.icloud.com/shortcuts/92f55edc7ed1418cbc784129bd9bc099';
 const ICLOUD_APPLEPAY_URL = 'https://www.icloud.com/shortcuts/01a66df699c24094a1bff972edabac19';
 const ICLOUD_MOMO_URL = 'https://www.icloud.com/shortcuts/64cffa2e0f814fa9b22a08eecd28f9c5';
 const ICLOUD_VCB_URL = 'https://www.icloud.com/shortcuts/3d5eabb64c754363ad4ece192619e3f5';
+const ICLOUD_BIDV_URL = 'https://www.icloud.com/shortcuts/8026406736e547499545a4a4c1b8a06d';
 const GUIDE_IMAGE = require('../assets/double-tab-guide.jpg');
 
-type PageType = 'main' | 'backtap' | 'applepay' | 'momo' | 'vcb';
+type PageType = 'main' | 'backtap' | 'applepay' | 'momo' | 'vcb' | 'bidv';
 
 export default function SmartRecordModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { theme } = useApp();
@@ -82,7 +84,9 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
           ? 'Thông báo MoMo'
           : page === 'vcb'
             ? 'Thông báo VCB'
-            : 'Ghi giao dịch thông minh';
+            : page === 'bidv'
+              ? 'Thông báo BIDV'
+              : 'Ghi giao dịch thông minh';
 
   const Divider = () => <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 72 }} />;
 
@@ -207,6 +211,25 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
                   <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>Thông báo VCB</Text>
                   <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
                     Chỉ lọc biến động số dư VCB Digibank (+/- VND)
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+
+              <Divider />
+
+              <TouchableOpacity
+                onPress={() => setPage('bidv')}
+                activeOpacity={0.65}
+                style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16 }}
+              >
+                <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: '#006B6822', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}>
+                  <Ionicons name="business-outline" size={22} color="#006B68" />
+                </View>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>Thông báo BIDV</Text>
+                  <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
+                    Chỉ lọc biến động số dư BIDV SmartBanking (+/- VND)
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={theme.textSecondary} />
@@ -383,7 +406,7 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
               </Text>
             </View>
           </ScrollView>
-        ) : (
+        ) : page === 'vcb' ? (
           /* Trang Hướng dẫn Thông báo VCB (lọc chỉ biến động số dư) */
           <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}>
             <View style={[card, { marginTop: 4 }]}>
@@ -435,6 +458,62 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
                 4. Thêm 4 bước bên dưới:{'\n'}
                    • <Text style={{ color: theme.text, fontWeight: '700' }}>URL Mã hóa</Text> cho biến <Text style={{ color: theme.text, fontWeight: '700' }}>Thông báo</Text>{'\n'}
                    • <Text style={{ color: theme.text, fontWeight: '700' }}>Văn bản</Text>: `sochitieu://vcb?text=` + <Text style={{ color: theme.text, fontWeight: '700' }}>Văn bản URL đã giải mã</Text>{'\n'}
+                   • <Text style={{ color: theme.text, fontWeight: '700' }}>URL</Text> (chọn Văn bản) → <Text style={{ color: theme.text, fontWeight: '700' }}>Mở URL</Text> (chọn URL).
+              </Text>
+            </View>
+          </ScrollView>
+        ) : (
+          /* Trang Hướng dẫn Thông báo BIDV (lọc chỉ biến động số dư) */
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 40 }}>
+            <View style={[card, { marginTop: 4 }]}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text, marginBottom: 8 }}>
+                Link dùng cho Thông báo BIDV
+              </Text>
+              <TextInput
+                value={BIDV_NOTIFY_LINK}
+                editable={false}
+                selectTextOnFocus
+                style={{
+                  backgroundColor: theme.bg,
+                  borderRadius: 12,
+                  padding: 11,
+                  color: '#006B68',
+                  fontSize: 13,
+                  fontWeight: '700',
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  marginBottom: 10,
+                }}
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  onPress={() => shareText(BIDV_NOTIFY_LINK)}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#006B681F', borderRadius: 14, paddingVertical: 12 }}
+                >
+                  <Ionicons name="share-outline" size={18} color="#006B68" style={{ marginRight: 6 }} />
+                  <Text style={{ color: '#006B68', fontWeight: '700', fontSize: 13 }}>Sao chép link</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openIcloudShortcut(ICLOUD_BIDV_URL)}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#006B68', borderRadius: 14, paddingVertical: 12 }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Tạo phím tắt</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={card}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text, marginBottom: 10 }}>
+                Cách cài Tự động hóa BIDV (chỉ bắt biến động số dư)
+              </Text>
+              <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 22 }}>
+                1. Mở <Text style={{ color: theme.text, fontWeight: '700' }}>Phím tắt → Tự động hóa → + → Thông báo</Text>.{'\n'}
+                2. Chỉ chọn duy nhất ứng dụng <Text style={{ color: theme.text, fontWeight: '700' }}>BIDV SmartBanking</Text>.{'\n'}
+                3. <Text style={{ color: '#006B68', fontWeight: '800' }}>Quan trọng (lọc tin quảng cáo/OTP):</Text> bấm <Text style={{ color: theme.text, fontWeight: '700' }}>+ Thêm bộ lọc</Text> → chọn <Text style={{ color: theme.text, fontWeight: '700' }}>Tin nhắn có chứa: Số tiền GD:</Text> *(chỉ thông báo cộng/trừ tiền thật của BIDV mới có cụm này)*.{'\n'}
+                4. Thêm 4 bước bên dưới:{'\n'}
+                   • <Text style={{ color: theme.text, fontWeight: '700' }}>URL Mã hóa</Text> cho biến <Text style={{ color: theme.text, fontWeight: '700' }}>Thông báo</Text>{'\n'}
+                   • <Text style={{ color: theme.text, fontWeight: '700' }}>Văn bản</Text>: `sochitieu://bidv?text=` + <Text style={{ color: theme.text, fontWeight: '700' }}>Văn bản URL đã giải mã</Text>{'\n'}
                    • <Text style={{ color: theme.text, fontWeight: '700' }}>URL</Text> (chọn Văn bản) → <Text style={{ color: theme.text, fontWeight: '700' }}>Mở URL</Text> (chọn URL).
               </Text>
             </View>

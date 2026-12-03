@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { File, Paths } from 'expo-file-system';
 import {
   BackupPayload, Category, CategoryStat, DailyStat, MonthComparisonStat, MonthlySummary,
   Transaction, TransactionType, TransactionWithDetails, UserProfile, Wallet, WalletWithBalance,
@@ -357,6 +358,27 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   avatarColor: '#3B82F6',
 };
 
+function resolveAvatarUri(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  if (/^(https?:|data:)/i.test(raw)) return raw;
+  const docIdx = raw.lastIndexOf('/Documents/');
+  const filename = docIdx >= 0 ? raw.slice(docIdx + '/Documents/'.length) : (!raw.includes('/') && !raw.includes(':') ? raw : null);
+  if (filename) {
+    try {
+      return new File(Paths.document, filename).uri;
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
+function serializeAvatarUri(uri: string | null): string | null {
+  if (!uri) return null;
+  const docIdx = uri.lastIndexOf('/Documents/');
+  return docIdx >= 0 ? uri.slice(docIdx + '/Documents/'.length) : uri;
+}
+
 export async function getUserProfile(): Promise<UserProfile> {
   const db = await getDb();
   const r = await db.getFirstAsync<{ value: string }>("SELECT value FROM app_meta WHERE key='user_profile'");
@@ -365,7 +387,7 @@ export async function getUserProfile(): Promise<UserProfile> {
     const parsed = JSON.parse(r.value);
     return {
       name: typeof parsed.name === 'string' ? parsed.name : '',
-      avatarUri: typeof parsed.avatarUri === 'string' && parsed.avatarUri ? parsed.avatarUri : null,
+      avatarUri: resolveAvatarUri(parsed.avatarUri),
       avatarIcon: typeof parsed.avatarIcon === 'string' && parsed.avatarIcon ? parsed.avatarIcon : 'person',
       avatarColor: typeof parsed.avatarColor === 'string' && parsed.avatarColor ? parsed.avatarColor : '#3B82F6',
     };
@@ -376,9 +398,13 @@ export async function getUserProfile(): Promise<UserProfile> {
 
 export async function setUserProfile(profile: UserProfile): Promise<void> {
   const db = await getDb();
+  const stored: UserProfile = {
+    ...profile,
+    avatarUri: serializeAvatarUri(profile.avatarUri),
+  };
   await db.runAsync(
     "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('user_profile', ?)",
-    JSON.stringify(profile),
+    JSON.stringify(stored),
   );
 }
 

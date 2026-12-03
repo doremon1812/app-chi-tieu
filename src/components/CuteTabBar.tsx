@@ -6,6 +6,7 @@ import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import { impactLight, selection } from '../utils/haptics';
 
 const ICONS: Record<string, [string, string]> = {
   'Tổng quan': ['home', 'home-outline'],
@@ -39,6 +40,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
         canPreventDefault: true,
       });
       if (!isFocused && !event.defaultPrevented) {
+        selection();
         navigation.navigate(route.name);
       }
     };
@@ -112,8 +114,13 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
     );
   };
 
+  const onPressAdd = () => {
+    impactLight();
+    openTxModal();
+  };
+
   const centerButton = HAS_NATIVE_LIQUID_GLASS ? (
-    <TouchableOpacity onPress={() => openTxModal()} activeOpacity={0.8} style={{ marginHorizontal: 4 }}>
+    <TouchableOpacity onPress={onPressAdd} activeOpacity={0.8} style={{ marginHorizontal: 4 }}>
       <GlassView
         glassEffectStyle="regular"
         tintColor={theme.primary}
@@ -132,7 +139,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
     </TouchableOpacity>
   ) : (
     <TouchableOpacity
-      onPress={() => openTxModal()}
+      onPress={onPressAdd}
       activeOpacity={0.82}
       style={{
         width: 54,

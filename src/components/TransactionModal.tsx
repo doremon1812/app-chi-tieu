@@ -12,6 +12,7 @@ import {
   formatVND, getNowTimeHHMM, getTodayISO, isValidISODate, isValidTimeHHMM, parseAmountInput,
 } from '../utils/format';
 import { parseNotificationText, scanReceiptImageBase64 } from '../utils/txParser';
+import { notificationSuccess, selection } from '../utils/haptics';
 import { createTransaction, deleteTransaction, updateTransaction } from '../db/database';
 import DateTimePickerOverlay from './DateTimePickerOverlay';
 
@@ -180,6 +181,7 @@ export default function TransactionModal() {
   };
 
   const changeType = (t: TransactionType) => {
+    if (t !== type) selection();
     setType(t);
     setCategoryId(null);
   };
@@ -209,6 +211,7 @@ export default function TransactionModal() {
     try {
       if (editing) await updateTransaction(editing.id, payload);
       else await createTransaction(payload);
+      notificationSuccess();
       await refreshAll();
       closeTxModal();
     } catch (e: any) {
@@ -400,7 +403,7 @@ export default function TransactionModal() {
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.textSecondary}
-              style={{ flex: 1, fontSize: 28, fontWeight: '800', color: accent, paddingVertical: 4 }}
+              style={{ flex: 1, fontSize: 28, fontWeight: '800', color: accent, paddingVertical: 4, fontVariant: ['tabular-nums'] }}
             />
             {amount > 0 && (
               <TouchableOpacity
@@ -416,7 +419,10 @@ export default function TransactionModal() {
             {QUICK.map((q) => (
               <View key={q} style={{ width: '33.3333%', padding: 4 }}>
                 <TouchableOpacity
-                  onPress={() => setAmountText(String(amount + q))}
+                  onPress={() => {
+                    selection();
+                    setAmountText(String(amount + q));
+                  }}
                   activeOpacity={0.7}
                   style={{
                     paddingVertical: 9,
@@ -428,7 +434,7 @@ export default function TransactionModal() {
                     borderColor: theme.border,
                   }}
                 >
-                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }}>
+                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13, fontVariant: ['tabular-nums'] }}>
                     +{q / 1000}k
                   </Text>
                 </TouchableOpacity>
@@ -450,7 +456,7 @@ export default function TransactionModal() {
                 keyboardType="number-pad"
                 placeholder="0"
                 placeholderTextColor={theme.textSecondary}
-                style={input}
+                style={[input, { fontVariant: ['tabular-nums'] }]}
               />
             </>
           )}

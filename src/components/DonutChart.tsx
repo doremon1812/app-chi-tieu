@@ -50,7 +50,7 @@ export default function DonutChart({ data, label }: { data: CategoryStat[]; labe
         </Svg>
         <View style={{ position: 'absolute', alignItems: 'center' }}>
           <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>{label}</Text>
-          <Text style={{ color: theme.text, fontWeight: '800', fontSize: 15, marginTop: 2 }}>{formatVND(total)}</Text>
+          <Text style={{ color: theme.text, fontWeight: '800', fontSize: 15, marginTop: 2, fontVariant: ['tabular-nums'] }}>{formatVND(total)}</Text>
         </View>
       </View>
       <View style={{ marginTop: 16 }}>
@@ -58,8 +58,8 @@ export default function DonutChart({ data, label }: { data: CategoryStat[]; labe
           <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7 }}>
             <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: d.color, marginRight: 10 }} />
             <Text style={{ flex: 1, color: theme.text, fontWeight: '600' }}>{d.name}</Text>
-            <Text style={{ color: theme.textSecondary, width: 52, textAlign: 'right', fontSize: 13 }}>{d.percent.toFixed(1)}%</Text>
-            <Text style={{ color: theme.text, fontWeight: '700', width: 118, textAlign: 'right' }}>{formatVND(d.total)}</Text>
+            <Text style={{ color: theme.textSecondary, width: 52, textAlign: 'right', fontSize: 13, fontVariant: ['tabular-nums'] }}>{d.percent.toFixed(1)}%</Text>
+            <Text style={{ color: theme.text, fontWeight: '700', width: 118, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{formatVND(d.total)}</Text>
           </View>
         ))}
       </View>

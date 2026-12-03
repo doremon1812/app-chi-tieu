@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +7,10 @@ import { useApp } from '../context/AppContext';
 import { MonthlySummary, TransactionWithDetails } from '../types';
 import { getMonthlySummary, getTransactions } from '../db/database';
 import { formatVND, shiftMonthKey } from '../utils/format';
+import { selection } from '../utils/haptics';
 import TransactionItem from '../components/TransactionItem';
+
+const MASKED_AMOUNT = '•••••••• ₫';
 
 export default function HomeScreen() {
   const { wallets, selectedMonth, refreshKey, theme, themeMode, openTxModal, profile, openAccountModal } = useApp();
@@ -15,6 +18,7 @@ export default function HomeScreen() {
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [prevSummary, setPrevSummary] = useState<MonthlySummary | null>(null);
   const [recentTxs, setRecentTxs] = useState<TransactionWithDetails[]>([]);
+  const [hideBalance, setHideBalance] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,31 +116,40 @@ export default function HomeScreen() {
             elevation: 6,
           }}
         >
-          <View
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ color: '#ffffffcc', fontSize: 13, fontWeight: '600' }}>Số dư hiện tại</Text>
+            <Pressable
+              onPress={() => {
+                selection();
+                setHideBalance((v) => !v);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
+              style={({ pressed }) => ({
+                padding: 4,
+                borderRadius: 12,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Ionicons
+                name={hideBalance ? 'eye-off-outline' : 'eye-outline'}
+                size={18}
+                color="#ffffffcc"
+              />
+            </Pressable>
+          </View>
+          <Text
             style={{
-              position: 'absolute',
-              top: -34,
-              right: -24,
-              width: 120,
-              height: 120,
-              borderRadius: 60,
-              backgroundColor: theme.heroBubble,
+              color: '#fff',
+              fontSize: 32,
+              fontWeight: '800',
+              marginTop: 4,
+              fontVariant: ['tabular-nums'],
             }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: -42,
-              left: -26,
-              width: 100,
-              height: 100,
-              borderRadius: 50,
-              backgroundColor: theme.heroBubble,
-            }}
-          />
-
-          <Text style={{ color: '#ffffffcc', fontSize: 13, fontWeight: '600' }}>Số dư hiện tại</Text>
-          <Text style={{ color: '#fff', fontSize: 32, fontWeight: '800', marginTop: 4 }}>{formatVND(total)}</Text>
+          >
+            {hideBalance ? MASKED_AMOUNT : formatVND(total)}
+          </Text>
 
           <View style={{ flexDirection: 'row', marginTop: 16, gap: 10 }}>
             <Stat
@@ -144,6 +157,7 @@ export default function HomeScreen() {
               label="Thu"
               value={summary?.income ?? 0}
               prevValue={prevSummary?.income ?? 0}
+              hidden={hideBalance}
               labelColor={themeMode === 'dark' ? '#34D399' : '#059669'}
               valueColor={theme.text}
               upColor={themeMode === 'dark' ? '#34D399' : '#059669'}
@@ -156,6 +170,7 @@ export default function HomeScreen() {
               label="Chi"
               value={summary?.expense ?? 0}
               prevValue={prevSummary?.expense ?? 0}
+              hidden={hideBalance}
               labelColor={themeMode === 'dark' ? '#FB7185' : '#DC2626'}
               valueColor={theme.text}
               upColor={themeMode === 'dark' ? '#FB7185' : '#DC2626'}
@@ -229,12 +244,13 @@ function calcDeltaPct(curr: number, prev: number): number {
 }
 
 function Stat({
-  icon, label, value, prevValue, labelColor, valueColor, upColor, downColor, mutedColor, bg,
+  icon, label, value, prevValue, hidden, labelColor, valueColor, upColor, downColor, mutedColor, bg,
 }: {
   icon: string;
   label: string;
   value: number;
   prevValue: number;
+  hidden: boolean;
   labelColor: string;
   valueColor: string;
   upColor: string;
@@ -252,10 +268,14 @@ function Stat({
         <Ionicons name={icon as any} size={14} color={labelColor} />
         <Text style={{ color: labelColor, fontSize: 12, fontWeight: '700', marginLeft: 4 }}>{label}</Text>
       </View>
-      <Text style={{ color: valueColor, fontWeight: '800', fontSize: 15, marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
-        {formatVND(value)}
+      <Text
+        style={{ color: valueColor, fontWeight: '800', fontSize: 15, marginTop: 4, fontVariant: ['tabular-nums'] }}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
+        {hidden ? MASKED_AMOUNT : formatVND(value)}
       </Text>
-      <Text style={{ color: trendColor, fontSize: 10, fontWeight: '700', marginTop: 4 }} numberOfLines={1}>
+      <Text style={{ color: trendColor, fontSize: 10, fontWeight: '700', marginTop: 4, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
         {trendPrefix}{pct}% so với tháng trước
       </Text>
     </View>
