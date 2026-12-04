@@ -54,6 +54,7 @@ export function validateBackupPayload(data: unknown): BackupPayload {
       id: c.id, name: c.name, type: c.type,
       icon: isStr(c.icon) ? c.icon : 'ellipsis-horizontal',
       color: isStr(c.color) ? c.color : '#64748B',
+      ...(isNum(c.sort_order) ? { sort_order: c.sort_order } : {}),
     })),
     transactions: (d.transactions as any[]).map((t) => ({
       id: t.id, type: t.type, amount: t.amount, fee: isNum(t.fee) ? t.fee : 0,
@@ -61,5 +62,14 @@ export function validateBackupPayload(data: unknown): BackupPayload {
       category_id: t.category_id ?? null, note: isStr(t.note) ? t.note : '', date: t.date,
       time: isStr(t.time) ? t.time : '',
     })),
+    ...(d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta)
+      ? {
+          meta: Object.fromEntries(
+            Object.entries(d.meta as Record<string, unknown>).filter(
+              ([k, v]) => isStr(k) && isStr(v),
+            ) as [string, string][],
+          ),
+        }
+      : {}),
   };
 }

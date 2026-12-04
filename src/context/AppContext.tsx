@@ -1,9 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Text, View } from 'react-native';
-import { Category, TransactionType, TransactionWithDetails, UserProfile, WalletWithBalance } from '../types';
+import { ActivityIndicator, Alert, AppState, Linking, Text, View } from 'react-native';
+import { Category, ChartPeriodMode, TransactionType, TransactionWithDetails, UserProfile, WalletWithBalance } from '../types';
 import {
-  createTransaction, DEFAULT_USER_PROFILE, getCategories, getThemeMode, getUserProfile,
-  getWalletsWithBalance, initDatabase, setThemeMode as persistThemeMode, setUserProfile as persistUserProfile,
+  createTransaction, DEFAULT_USER_PROFILE, getCategories, getChartPeriodMode, getHideBalance,
+  getThemeMode, getUserProfile, getWalletsWithBalance, initDatabase,
+  setChartPeriodMode as persistChartPeriodMode, setHideBalance as persistHideBalance,
+  setThemeMode as persistThemeMode, setUserProfile as persistUserProfile,
 } from '../db/database';
 import { formatVND, getMonthKey } from '../utils/format';
 import { ThemeColors, ThemeMode, themes } from '../constants/theme';
@@ -14,6 +16,12 @@ import {
   ParsedTx,
   parseNotificationText,
 } from '../utils/txParser';
+import {
+  normalizeTxFingerprint,
+  PendingTxEntry,
+  readPendingQueueFile,
+  writePendingQueueFile,
+} from '../utils/pendingQueue';
 
 export interface TxModalState {
   visible: boolean;
@@ -43,6 +51,10 @@ interface Ctx {
   accountModalOpen: boolean;
   openAccountModal: () => void;
   closeAccountModal: () => void;
+  hideBalance: boolean;
+  toggleHideBalance: () => void;
+  chartPeriodMode: ChartPeriodMode;
+  setChartPeriodMode: (m: ChartPeriodMode) => void;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -76,19 +88,93 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastReceivedUrl, setLastReceivedUrl] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile>({ ...DEFAULT_USER_PROFILE });
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [hideBalance, setHideBalanceState] = useState(false);
+  const [chartPeriodMode, setChartPeriodModeState] = useState<ChartPeriodMode>('week');
 
   const walletsRef = useRef<WalletWithBalance[]>([]);
   const categoriesRef = useRef<Category[]>([]);
   const lastHandledRef = useRef<{ url: string; at: number } | null>(null);
+  const pendingQueueRef = useRef<PendingTxEntry[]>([]);
+  const recentHandledFingerprintsRef = useRef<Map<string, number>>(new Map());
+  const txModalVisibleRef = useRef(false);
+  const drainingRef = useRef(false);
+  const nextModalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    txModalVisibleRef.current = txModal.visible;
+  }, [txModal.visible]);
+
+  const markHandledFingerprint = useCallback((text: string) => {
+    const fp = normalizeTxFingerprint(text);
+    if (!fp) return;
+    const now = Date.now();
+    const map = recentHandledFingerprintsRef.current;
+    map.set(fp, now);
+    for (const [k, ts] of map.entries()) {
+      if (now - ts > 45_000) map.delete(k);
+    }
+  }, []);
+
+  const openNextPendingItem = useCallback(() => {
+    if (txModalVisibleRef.current) return;
+    const next = pendingQueueRef.current.shift();
+    if (!next) return;
+    writePendingQueueFile(pendingQueueRef.current).catch(() => {});
+    markHandledFingerprint(next.text);
+    const parsed = parseNotificationText(next.text, walletsRef.current, categoriesRef.current, {
+      appName: next.appName,
+    });
+    txModalVisibleRef.current = true;
+    setTxModal({ visible: true, editing: null, initialType: parsed.type, prefill: parsed });
+  }, [markHandledFingerprint]);
+
+  const drainPendingQueue = useCallback(async () => {
+    if (drainingRef.current) return;
+    drainingRef.current = true;
+    try {
+      const entries = await readPendingQueueFile();
+      if (entries.length === 0) return;
+      const now = Date.now();
+      const recent = recentHandledFingerprintsRef.current;
+      const existing = new Set(pendingQueueRef.current.map((e) => e.fingerprint));
+      let added = false;
+      for (const entry of entries) {
+        const recentTs = recent.get(entry.fingerprint);
+        if (recentTs && now - recentTs <= 45_000) continue;
+        if (existing.has(entry.fingerprint)) continue;
+        existing.add(entry.fingerprint);
+        pendingQueueRef.current.push(entry);
+        added = true;
+      }
+      // Lưu lại file chỉ gồm các mục chưa xử lý (loại bỏ các mục đã xử lý trùng qua Mở URL)
+      await writePendingQueueFile(pendingQueueRef.current);
+      if ((added || pendingQueueRef.current.length > 0) && !txModalVisibleRef.current) {
+        openNextPendingItem();
+      }
+    } finally {
+      drainingRef.current = false;
+    }
+  }, [openNextPendingItem]);
 
   const theme = themes[themeMode];
 
   const refreshAll = useCallback(async () => {
-    const [w, c] = await Promise.all([getWalletsWithBalance(), getCategories()]);
+    const [w, c, savedTheme, savedProfile, savedHide, savedPeriod] = await Promise.all([
+      getWalletsWithBalance(),
+      getCategories(),
+      getThemeMode(),
+      getUserProfile(),
+      getHideBalance(),
+      getChartPeriodMode(),
+    ]);
     walletsRef.current = w;
     categoriesRef.current = c;
     setWallets(w);
     setCategories(c);
+    if (savedTheme) setThemeModeState(savedTheme);
+    setProfile(savedProfile);
+    setHideBalanceState(savedHide);
+    setChartPeriodModeState(savedPeriod);
     setRefreshKey((k) => k + 1);
   }, []);
 
@@ -140,6 +226,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       lastHandledRef.current = { url, at: now };
+      markHandledFingerprint(extracted.text);
 
       const parsed = parseNotificationText(extracted.text, walletsRef.current, categoriesRef.current, {
         appName: extracted.appName,
@@ -171,9 +258,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e: any) {
       Alert.alert('Lỗi đọc link Phím tắt', e?.message ?? String(e));
     }
-  }, [refreshAll]);
+  }, [refreshAll, markHandledFingerprint]);
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     (async () => {
       try {
         await initDatabase();
@@ -186,11 +274,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setShortcutBaseUrl(buildShortcutBaseUrl(initialUrl ?? null));
         setReady(true);
         if (initialUrl) handleIncomingUrl(initialUrl);
+        timer = setTimeout(() => {
+          drainPendingQueue().catch(() => {});
+        }, 350);
       } catch (e: any) {
         setError(e?.message ?? String(e));
       }
     })();
-  }, [refreshAll, handleIncomingUrl]);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [refreshAll, handleIncomingUrl, drainPendingQueue]);
 
   useEffect(() => {
     const sub = Linking.addEventListener('url', ({ url }) => {
@@ -198,6 +292,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     return () => sub.remove();
   }, [handleIncomingUrl]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          drainPendingQueue().catch(() => {});
+        }, 350);
+      }
+    });
+    return () => {
+      sub.remove();
+      if (timer) clearTimeout(timer);
+    };
+  }, [drainPendingQueue]);
 
   const setThemeMode = useCallback((m: ThemeMode) => {
     setThemeModeState(m);
@@ -220,7 +330,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       prefill: opts?.prefill ?? null,
     });
   }, []);
-  const closeTxModal = useCallback(() => setTxModal((s) => ({ ...s, visible: false, prefill: null })), []);
+  const closeTxModal = useCallback(() => {
+    txModalVisibleRef.current = false;
+    setTxModal((s) => ({ ...s, visible: false, prefill: null }));
+    if (pendingQueueRef.current.length > 0) {
+      if (nextModalTimerRef.current) clearTimeout(nextModalTimerRef.current);
+      nextModalTimerRef.current = setTimeout(() => {
+        nextModalTimerRef.current = null;
+        openNextPendingItem();
+      }, 320);
+    }
+  }, [openNextPendingItem]);
 
   const updateProfile = useCallback(async (next: UserProfile) => {
     setProfile(next);
@@ -229,18 +349,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const openAccountModal = useCallback(() => setAccountModalOpen(true), []);
   const closeAccountModal = useCallback(() => setAccountModalOpen(false), []);
 
+  const toggleHideBalance = useCallback(() => {
+    setHideBalanceState((prev) => {
+      const next = !prev;
+      persistHideBalance(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const setChartPeriodMode = useCallback((m: ChartPeriodMode) => {
+    setChartPeriodModeState(m);
+    persistChartPeriodMode(m).catch(() => {});
+  }, []);
+
   const value = useMemo(
     () => ({
       wallets, categories, selectedMonth, setSelectedMonth, refreshKey, refreshAll,
       txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
       shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
       accountModalOpen, openAccountModal, closeAccountModal,
+      hideBalance, toggleHideBalance, chartPeriodMode, setChartPeriodMode,
     }),
     [
       wallets, categories, selectedMonth, refreshKey, refreshAll,
       txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
       shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
       accountModalOpen, openAccountModal, closeAccountModal,
+      hideBalance, toggleHideBalance, chartPeriodMode, setChartPeriodMode,
     ],
   );
 

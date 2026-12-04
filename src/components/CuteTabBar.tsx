@@ -31,7 +31,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
     const { options } = descriptors[route.key];
     const label = typeof options.tabBarLabel === 'string' ? options.tabBarLabel : route.name;
     const iconPair = ICONS[route.name] ?? ['ellipse', 'ellipse-outline'];
-    const color = isFocused ? theme.primary : isDark ? 'rgba(248,250,252,0.82)' : 'rgba(30,41,59,0.75)';
+    const color = isFocused ? theme.primary : isDark ? 'rgba(248,250,252,0.82)' : theme.textSecondary;
 
     const onPress = () => {
       const event = navigation.emit({
@@ -78,6 +78,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
         {isFocused && HAS_NATIVE_LIQUID_GLASS ? (
           <GlassView
             glassEffectStyle="regular"
+            tintColor={isDark ? undefined : theme.primary + '14'}
             colorScheme={glassScheme}
             isInteractive
             style={{
@@ -103,8 +104,10 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
               backgroundColor: isFocused
                 ? isDark
                   ? 'rgba(255,255,255,0.16)'
-                  : 'rgba(255,255,255,0.72)'
+                  : theme.primarySoft
                 : 'transparent',
+              borderWidth: isFocused && !isDark ? 1 : 0,
+              borderColor: isFocused && !isDark ? theme.border : 'transparent',
             }}
           >
             {innerContent}
@@ -123,7 +126,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
     <TouchableOpacity onPress={onPressAdd} activeOpacity={0.8} style={{ marginHorizontal: 4 }}>
       <GlassView
         glassEffectStyle="regular"
-        tintColor={theme.primary}
+        tintColor={isDark ? theme.primary : theme.heroBg}
         colorScheme={glassScheme}
         isInteractive
         style={{
@@ -132,9 +135,11 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
           borderRadius: 27,
           alignItems: 'center',
           justifyContent: 'center',
+          borderWidth: isDark ? 0 : 1,
+          borderColor: theme.heroBorder,
         }}
       >
-        <Ionicons name="add" size={30} color="#fff" />
+        <Ionicons name="add" size={30} color={isDark ? '#fff' : theme.heroText} />
       </GlassView>
     </TouchableOpacity>
   ) : (
@@ -146,19 +151,19 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
         height: 54,
         borderRadius: 27,
         marginHorizontal: 4,
-        backgroundColor: theme.primary + 'E6',
+        backgroundColor: isDark ? theme.primary : theme.heroBg,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.45)',
-        shadowColor: theme.primary,
-        shadowOpacity: 0.4,
+        borderColor: isDark ? 'rgba(255,255,255,0.45)' : theme.heroBorder,
+        shadowColor: isDark ? theme.primary : theme.shadow,
+        shadowOpacity: isDark ? 0.4 : 0.3,
         shadowRadius: 10,
         shadowOffset: { width: 0, height: 4 },
         elevation: 8,
       }}
     >
-      <Ionicons name="add" size={30} color="#fff" />
+      <Ionicons name="add" size={30} color={isDark ? '#fff' : theme.heroText} />
     </TouchableOpacity>
   );
 
@@ -180,8 +185,8 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
         left: 12,
         right: 12,
         bottom: bottomOffset,
-        shadowColor: '#000',
-        shadowOpacity: isDark ? 0.38 : 0.14,
+        shadowColor: isDark ? '#000' : theme.shadow,
+        shadowOpacity: isDark ? 0.38 : 0.24,
         shadowRadius: 20,
         shadowOffset: { width: 0, height: 8 },
         elevation: 12,
@@ -190,6 +195,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
       {HAS_NATIVE_LIQUID_GLASS ? (
         <GlassView
           glassEffectStyle="clear"
+          tintColor={isDark ? undefined : 'rgba(254,253,251,0.78)'}
           colorScheme={glassScheme}
           isInteractive
           style={{
@@ -206,7 +212,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
             borderRadius: 34,
             overflow: 'hidden',
             borderWidth: 1,
-            borderColor: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.85)',
+            borderColor: isDark ? 'rgba(255,255,255,0.22)' : theme.border,
           }}
         >
           <BlurView
@@ -219,7 +225,7 @@ export default function CuteTabBar({ state, descriptors, navigation }: BottomTab
             style={[
               StyleSheet.absoluteFill,
               {
-                backgroundColor: isDark ? 'rgba(26,33,48,0.28)' : 'rgba(255,253,249,0.34)',
+                backgroundColor: isDark ? 'rgba(26,33,48,0.28)' : 'rgba(254,253,251,0.78)',
               },
             ]}
           />

@@ -24,9 +24,9 @@ const BIDV_NOTIFY_LINK = 'sochitieu://bidv?text=';
 
 const ICLOUD_BACKTAP_URL = 'https://www.icloud.com/shortcuts/92f55edc7ed1418cbc784129bd9bc099';
 const ICLOUD_APPLEPAY_URL = 'https://www.icloud.com/shortcuts/01a66df699c24094a1bff972edabac19';
-const ICLOUD_MOMO_URL = 'https://www.icloud.com/shortcuts/64cffa2e0f814fa9b22a08eecd28f9c5';
-const ICLOUD_VCB_URL = 'https://www.icloud.com/shortcuts/3d5eabb64c754363ad4ece192619e3f5';
-const ICLOUD_BIDV_URL = 'https://www.icloud.com/shortcuts/8026406736e547499545a4a4c1b8a06d';
+const ICLOUD_MOMO_URL = 'https://www.icloud.com/shortcuts/914fe57c3e104bd38860edb5249edfc9';
+const ICLOUD_VCB_URL = 'https://www.icloud.com/shortcuts/63816dc3360b4cd79135dbf6ec53b3c0';
+const ICLOUD_BIDV_URL = 'https://www.icloud.com/shortcuts/1e80b5cceefc414fbfd9b1ff457b65ad';
 const GUIDE_IMAGE = require('../assets/double-tab-guide.jpg');
 
 type PageType = 'main' | 'backtap' | 'applepay' | 'momo' | 'vcb' | 'bidv';
@@ -234,6 +234,27 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={theme.textSecondary} />
               </TouchableOpacity>
+            </View>
+
+            <View style={card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                <Ionicons name="lock-closed-outline" size={18} color={theme.primary} style={{ marginRight: 8 }} />
+                <Text style={{ fontSize: 15, fontWeight: '800', color: theme.text }}>
+                  Giữ thông báo khi tắt / khóa màn hình
+                </Text>
+              </View>
+              <Text style={{ color: theme.textSecondary, fontSize: 13, lineHeight: 21 }}>
+                iOS chặn mở app khi khóa máy. Để không mất giao dịch lúc tắt màn hình, thêm 2 bước đầu tiên vào Tự động hóa MoMo / VCB / BIDV:{'\n'}
+                1. <Text style={{ color: theme.text, fontWeight: '700' }}>Văn bản</Text>: ghi{' '}
+                <Text style={{ color: theme.primary, fontWeight: '700' }}>vcb|</Text> (hoặc{' '}
+                <Text style={{ color: theme.primary, fontWeight: '700' }}>momo|</Text>,{' '}
+                <Text style={{ color: theme.primary, fontWeight: '700' }}>bidv|</Text>) + biến{' '}
+                <Text style={{ color: theme.text, fontWeight: '700' }}>Thông báo</Text>.{'\n'}
+                2. <Text style={{ color: theme.text, fontWeight: '700' }}>Nối vào tệp văn bản</Text> → thư mục{' '}
+                <Text style={{ color: theme.text, fontWeight: '700' }}>Trên iPhone / Sổ Chi Tiêu</Text> → tên tệp{' '}
+                <Text style={{ color: theme.primary, fontWeight: '700' }}>pending-tx.txt</Text>.{'\n'}
+                Khi bạn mở khóa và vào <Text style={{ color: theme.text, fontWeight: '700' }}>Sổ Chi Tiêu</Text>, app tự chống trùng và hiện lần lượt từng giao dịch đang chờ để bạn bấm Lưu.
+              </Text>
             </View>
           </ScrollView>
         ) : page === 'backtap' ? (

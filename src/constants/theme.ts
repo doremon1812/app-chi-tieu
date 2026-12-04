@@ -13,6 +13,9 @@ export interface ThemeColors {
   heroBorder: string;
   heroBubble: string;
   heroStatBg: string;
+  heroText: string;
+  heroTextMuted: string;
+  heroPillBg: string;
   income: string;
   expense: string;
   transfer: string;
@@ -24,16 +27,19 @@ export interface ThemeColors {
 export const lightTheme: ThemeColors = {
   bg: '#FAF7F2',
   card: '#FEFDFB',
-  cardSoft: '#F5F1E9',
-  text: '#1E293B',
+  cardSoft: '#F3EFE7',
+  text: '#292524',
   textSecondary: '#78716C',
-  border: '#EFEAE1',
-  primary: '#3B82F6',
-  primarySoft: '#EAF1FE',
-  heroBg: '#3B82F6',
-  heroBorder: '#3B82F6',
-  heroBubble: 'rgba(255,255,255,0.18)',
-  heroStatBg: 'rgba(255,255,255,0.20)',
+  border: '#E9E3D8',
+  primary: '#A6784E',
+  primarySoft: '#F7E7CE',
+  heroBg: '#F7E7CE',
+  heroBorder: '#E9D3B3',
+  heroBubble: 'rgba(255,255,255,0.22)',
+  heroStatBg: 'rgba(255,255,255,0.68)',
+  heroText: '#3B2F25',
+  heroTextMuted: '#7A6552',
+  heroPillBg: 'rgba(255,255,255,0.58)',
   income: '#10B981',
   expense: '#EF4444',
   transfer: '#6366F1',
@@ -55,6 +61,9 @@ export const darkTheme: ThemeColors = {
   heroBorder: '#2C4266',
   heroBubble: 'rgba(96,165,250,0.14)',
   heroStatBg: 'rgba(255,255,255,0.08)',
+  heroText: '#FFFFFF',
+  heroTextMuted: '#ffffffcc',
+  heroPillBg: 'rgba(255,255,255,0.16)',
   income: '#34D399',
   expense: '#FB7185',
   transfer: '#818CF8',
@@ -73,7 +82,7 @@ export const colors = lightTheme;
 export const typeColor = getTypeColor(lightTheme);
 
 export const colorPalette = [
-  '#3B82F6', '#10B981', '#FF6B6B', '#F59E0B', '#8B5CF6',
+  '#2563EB', '#10B981', '#FF6B6B', '#F59E0B', '#8B5CF6',
   '#0EA5E9', '#14B8A6', '#FB923C', '#6366F1', '#64748B',
 ];
 

@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
 import { TransactionWithDetails } from '../types';
 import { ThemeColors } from '../constants/theme';
@@ -38,18 +39,20 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
   theme,
   onPressTx,
   isActive,
+  scrollToTopTrigger,
 }: {
   width: number;
   txs: TransactionWithDetails[] | undefined;
   theme: ThemeColors;
   onPressTx: (tx: TransactionWithDetails) => void;
   isActive: boolean;
+  scrollToTopTrigger: number;
 }) {
   const listRef = useRef<FlatList<DayGroup>>(null);
 
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [isActive]);
+  }, [isActive, scrollToTopTrigger]);
 
   const dayGroups = useMemo<DayGroup[]>(() => {
     if (!txs || txs.length === 0) return [];
@@ -152,19 +155,63 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
 
 export default function HistoryScreen() {
   const { selectedMonth, setSelectedMonth, refreshKey, theme, openTxModal } = useApp();
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const jumpToLatestAt: number | undefined = route.params?.jumpToLatestAt;
   const { width } = useWindowDimensions();
 
   const anchorMonth = useRef(getMonthKey(new Date())).current;
   const months = useMemo(() => buildMonthWindow(anchorMonth), [anchorMonth]);
   const initialIndex = useMemo(() => {
-    const idx = months.indexOf(selectedMonth);
-    return idx >= 0 ? idx : PAST_MONTHS;
+    const latestIdx = months.indexOf(getMonthKey(new Date()));
+    return latestIdx >= 0 ? latestIdx : PAST_MONTHS;
   }, [months]);
 
   const pagerRef = useRef<FlatList<string>>(null);
   const activeIndexRef = useRef(initialIndex);
   const isUserDraggingRef = useRef(false);
+  const lastJumpRef = useRef<number | null>(null);
+  const lastResetAtRef = useRef(0);
+  const [scrollToTopTrigger, setScrollToTopTrigger] = useState(0);
   const [txsByMonth, setTxsByMonth] = useState<Record<string, TransactionWithDetails[]>>({});
+
+  const resetToLatest = useCallback(() => {
+    const now = Date.now();
+    if (now - lastResetAtRef.current < 80) return;
+    lastResetAtRef.current = now;
+
+    const latestMonth = getMonthKey(new Date());
+    const latestIdx = months.indexOf(latestMonth);
+    const resolvedIdx = latestIdx >= 0 ? latestIdx : PAST_MONTHS;
+    const resolvedMonth = months[resolvedIdx];
+
+    isUserDraggingRef.current = false;
+    activeIndexRef.current = resolvedIdx;
+    setSelectedMonth(resolvedMonth);
+    pagerRef.current?.scrollToIndex({ index: resolvedIdx, animated: false });
+    setScrollToTopTrigger((c) => c + 1);
+  }, [months, setSelectedMonth]);
+
+  useEffect(() => {
+    const unsubFocus = navigation.addListener('focus', () => {
+      resetToLatest();
+    });
+    const unsubTabPress = navigation.addListener('tabPress', () => {
+      if (navigation.isFocused()) {
+        resetToLatest();
+      }
+    });
+    return () => {
+      unsubFocus();
+      unsubTabPress();
+    };
+  }, [navigation, resetToLatest]);
+
+  useEffect(() => {
+    if (!jumpToLatestAt || jumpToLatestAt === lastJumpRef.current) return;
+    lastJumpRef.current = jumpToLatestAt;
+    resetToLatest();
+  }, [jumpToLatestAt, resetToLatest]);
 
   useEffect(() => {
     setTxsByMonth({});
@@ -272,6 +319,7 @@ export default function HistoryScreen() {
             theme={theme}
             onPressTx={handlePressTx}
             isActive={monthKey === selectedMonth}
+            scrollToTopTrigger={monthKey === selectedMonth ? scrollToTopTrigger : 0}
           />
         )}
       />

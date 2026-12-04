@@ -1,11 +1,86 @@
 import * as SQLite from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import {
-  BackupPayload, Category, CategoryStat, DailyStat, MonthComparisonStat, MonthlySummary,
+  BackupPayload, Category, CategoryStat, ChartPeriodMode, DailyStat, MonthComparisonStat, MonthlySummary,
   Transaction, TransactionType, TransactionWithDetails, UserProfile, Wallet, WalletWithBalance,
 } from '../types';
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from '../constants/defaults';
 import { daysInMonth, getMonthKey, getTodayISO, shiftDateISO, shiftMonthKey } from '../utils/format';
+import { validateBackupPayload } from '../utils/backupValidation';
+
+const AUTO_SNAPSHOT_FILENAME = 'so-chi-tieu-auto-backup.json';
+
+function getAutoSnapshotFile(): File {
+  return new File(Paths.document, AUTO_SNAPSHOT_FILENAME);
+}
+
+let autoSnapshotTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSnapshotInFlight = false;
+let autoSnapshotQueued = false;
+
+async function writeAutoSnapshotNow(): Promise<void> {
+  if (autoSnapshotInFlight) {
+    autoSnapshotQueued = true;
+    return;
+  }
+  autoSnapshotInFlight = true;
+  try {
+    const payload = await getAllForBackup();
+    const json = JSON.stringify(payload);
+    const file = getAutoSnapshotFile();
+    if (!file.exists) file.create();
+    await file.write(json);
+  } catch {
+    // Auto-snapshot is best-effort and must never crash user actions
+  } finally {
+    autoSnapshotInFlight = false;
+    if (autoSnapshotQueued) {
+      autoSnapshotQueued = false;
+      scheduleAutoSnapshot();
+    }
+  }
+}
+
+export function scheduleAutoSnapshot(): void {
+  try {
+    if (autoSnapshotTimer) clearTimeout(autoSnapshotTimer);
+    autoSnapshotTimer = setTimeout(() => {
+      autoSnapshotTimer = null;
+      void writeAutoSnapshotNow();
+    }, 300);
+  } catch {
+    // Never throw
+  }
+}
+
+function clearAutoSnapshotFile(): void {
+  try {
+    if (autoSnapshotTimer) {
+      clearTimeout(autoSnapshotTimer);
+      autoSnapshotTimer = null;
+    }
+    autoSnapshotQueued = false;
+    const file = getAutoSnapshotFile();
+    if (file.exists) file.delete();
+  } catch {
+    // Never throw
+  }
+}
+
+async function tryAutoRestoreFromSnapshot(): Promise<boolean> {
+  try {
+    const file = getAutoSnapshotFile();
+    if (!file.exists) return false;
+    const raw = await file.text();
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    const payload = validateBackupPayload(parsed);
+    await restoreFromPayload(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -15,6 +90,9 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
 }
 
 async function seedDefaults(db: SQLite.SQLiteDatabase) {
+  const seeded = await db.getFirstAsync<{ value: string }>("SELECT value FROM app_meta WHERE key='defaults_seeded'");
+  if (seeded?.value === '1') return;
+
   const w = await db.getFirstAsync<{ c: number }>('SELECT COUNT(*) AS c FROM wallets');
   if (!w || w.c === 0) {
     for (const x of DEFAULT_WALLETS) {
@@ -36,12 +114,14 @@ async function seedDefaults(db: SQLite.SQLiteDatabase) {
       );
     }
   }
+  await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('defaults_seeded', '1')");
 }
 
 export async function initDatabase(): Promise<void> {
   const db = await getDb();
   await db.execAsync(`
-    PRAGMA journal_mode = WAL;
+    PRAGMA journal_mode = DELETE;
+    PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS wallets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -85,7 +165,19 @@ export async function initDatabase(): Promise<void> {
     await db.execAsync('ALTER TABLE categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
     await db.execAsync('UPDATE categories SET sort_order = id WHERE sort_order = 0');
   }
+  const seeded = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key='defaults_seeded'",
+  );
+  const txCount = await db.getFirstAsync<{ c: number }>('SELECT COUNT(*) AS c FROM transactions');
+  if (seeded?.value !== '1' && (!txCount || txCount.c === 0)) {
+    await tryAutoRestoreFromSnapshot();
+  }
   await seedDefaults(db);
+  try {
+    if (!getAutoSnapshotFile().exists) scheduleAutoSnapshot();
+  } catch {
+    // Ignore file system errors during init
+  }
 }
 
 // ---------- Wallets ----------
@@ -111,6 +203,7 @@ export async function createWallet(w: Omit<Wallet, 'id' | 'archived'>): Promise<
     'INSERT INTO wallets (name, type, initial_balance, color, icon, archived) VALUES (?, ?, ?, ?, ?, 0)',
     w.name, w.type, w.initial_balance, w.color, w.icon,
   );
+  scheduleAutoSnapshot();
 }
 
 export async function updateWallet(w: Omit<Wallet, 'archived'>): Promise<void> {
@@ -119,6 +212,7 @@ export async function updateWallet(w: Omit<Wallet, 'archived'>): Promise<void> {
     'UPDATE wallets SET name=?, type=?, initial_balance=?, color=?, icon=? WHERE id=?',
     w.name, w.type, w.initial_balance, w.color, w.icon, w.id,
   );
+  scheduleAutoSnapshot();
 }
 
 /** Xóa ví nếu chưa có giao dịch; ngược lại lưu trữ (ẩn) ví. Trả về 'deleted' | 'archived'. */
@@ -129,9 +223,11 @@ export async function deleteWallet(id: number): Promise<'deleted' | 'archived'> 
   );
   if (r && r.c > 0) {
     await db.runAsync('UPDATE wallets SET archived=1 WHERE id=?', id);
+    scheduleAutoSnapshot();
     return 'archived';
   }
   await db.runAsync('DELETE FROM wallets WHERE id=?', id);
+  scheduleAutoSnapshot();
   return 'deleted';
 }
 
@@ -148,11 +244,13 @@ export async function createCategory(c: Omit<Category, 'id'>): Promise<void> {
     'INSERT INTO categories (name, type, icon, color, sort_order) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE type = ?))',
     c.name, c.type, c.icon, c.color, c.type,
   );
+  scheduleAutoSnapshot();
 }
 
 export async function updateCategory(id: number, c: Omit<Category, 'id'>): Promise<void> {
   const db = await getDb();
   await db.runAsync('UPDATE categories SET name=?, type=?, icon=?, color=? WHERE id=?', c.name, c.type, c.icon, c.color, id);
+  scheduleAutoSnapshot();
 }
 
 export async function updateCategoriesOrder(orderedIds: number[]): Promise<void> {
@@ -162,6 +260,7 @@ export async function updateCategoriesOrder(orderedIds: number[]): Promise<void>
       await db.runAsync('UPDATE categories SET sort_order=? WHERE id=?', i, orderedIds[i]);
     }
   });
+  scheduleAutoSnapshot();
 }
 
 export async function deleteCategory(id: number): Promise<void> {
@@ -170,6 +269,7 @@ export async function deleteCategory(id: number): Promise<void> {
     await db.runAsync('UPDATE transactions SET category_id=NULL WHERE category_id=?', id);
     await db.runAsync('DELETE FROM categories WHERE id=?', id);
   });
+  scheduleAutoSnapshot();
 }
 
 // ---------- Transactions ----------
@@ -202,6 +302,7 @@ export async function createTransaction(t: TxInput): Promise<void> {
     'INSERT INTO transactions (type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
   );
+  scheduleAutoSnapshot();
 }
 
 export async function updateTransaction(id: number, t: TxInput): Promise<void> {
@@ -210,11 +311,13 @@ export async function updateTransaction(id: number, t: TxInput): Promise<void> {
     'UPDATE transactions SET type=?, amount=?, fee=?, wallet_id=?, to_wallet_id=?, category_id=?, note=?, date=?, time=? WHERE id=?',
     t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '', id,
   );
+  scheduleAutoSnapshot();
 }
 
 export async function deleteTransaction(id: number): Promise<void> {
   const db = await getDb();
   await db.runAsync('DELETE FROM transactions WHERE id=?', id);
+  scheduleAutoSnapshot();
 }
 
 // ---------- Analytics ----------
@@ -359,6 +462,7 @@ export async function getThemeMode(): Promise<'light' | 'dark' | null> {
 export async function setThemeMode(mode: 'light' | 'dark'): Promise<void> {
   const db = await getDb();
   await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('theme_mode', ?)", mode);
+  scheduleAutoSnapshot();
 }
 
 export async function getShortcutIcloudUrl(): Promise<string> {
@@ -370,6 +474,7 @@ export async function getShortcutIcloudUrl(): Promise<string> {
 export async function setShortcutIcloudUrl(url: string): Promise<void> {
   const db = await getDb();
   await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('shortcut_icloud_url', ?)", url.trim());
+  scheduleAutoSnapshot();
 }
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
@@ -379,25 +484,36 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   avatarColor: '#3B82F6',
 };
 
+let avatarCacheVersion = Date.now();
+
+function stripUriQuery(uri: string): string {
+  const qIdx = uri.indexOf('?');
+  return qIdx >= 0 ? uri.slice(0, qIdx) : uri;
+}
+
 function resolveAvatarUri(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw) return null;
   if (/^(https?:|data:)/i.test(raw)) return raw;
-  const docIdx = raw.lastIndexOf('/Documents/');
-  const filename = docIdx >= 0 ? raw.slice(docIdx + '/Documents/'.length) : (!raw.includes('/') && !raw.includes(':') ? raw : null);
+  const clean = stripUriQuery(raw);
+  const docIdx = clean.lastIndexOf('/Documents/');
+  const filename = docIdx >= 0 ? clean.slice(docIdx + '/Documents/'.length) : (!clean.includes('/') && !clean.includes(':') ? clean : null);
   if (filename) {
     try {
-      return new File(Paths.document, filename).uri;
+      const baseUri = new File(Paths.document, filename).uri;
+      return `${baseUri}?v=${avatarCacheVersion}`;
     } catch {
-      return raw;
+      return clean;
     }
   }
-  return raw;
+  return clean;
 }
 
 function serializeAvatarUri(uri: string | null): string | null {
   if (!uri) return null;
-  const docIdx = uri.lastIndexOf('/Documents/');
-  return docIdx >= 0 ? uri.slice(docIdx + '/Documents/'.length) : uri;
+  if (/^(https?:|data:)/i.test(uri)) return uri;
+  const clean = stripUriQuery(uri);
+  const docIdx = clean.lastIndexOf('/Documents/');
+  return docIdx >= 0 ? clean.slice(docIdx + '/Documents/'.length) : clean;
 }
 
 export async function getUserProfile(): Promise<UserProfile> {
@@ -419,6 +535,10 @@ export async function getUserProfile(): Promise<UserProfile> {
 
 export async function setUserProfile(profile: UserProfile): Promise<void> {
   const db = await getDb();
+  if (profile.avatarUri) {
+    const match = profile.avatarUri.match(/[?&]v=(\d+)/);
+    avatarCacheVersion = match ? Number(match[1]) : Date.now();
+  }
   const stored: UserProfile = {
     ...profile,
     avatarUri: serializeAvatarUri(profile.avatarUri),
@@ -427,6 +547,31 @@ export async function setUserProfile(profile: UserProfile): Promise<void> {
     "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('user_profile', ?)",
     JSON.stringify(stored),
   );
+  scheduleAutoSnapshot();
+}
+
+export async function getHideBalance(): Promise<boolean> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ value: string }>("SELECT value FROM app_meta WHERE key='hide_balance'");
+  return r?.value === '1';
+}
+
+export async function setHideBalance(hidden: boolean): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('hide_balance', ?)", hidden ? '1' : '0');
+  scheduleAutoSnapshot();
+}
+
+export async function getChartPeriodMode(): Promise<ChartPeriodMode> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ value: string }>("SELECT value FROM app_meta WHERE key='chart_period_mode'");
+  return r?.value === 'day' || r?.value === 'week' || r?.value === 'month' ? r.value : 'week';
+}
+
+export async function setChartPeriodMode(mode: ChartPeriodMode): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('chart_period_mode', ?)", mode);
+  scheduleAutoSnapshot();
 }
 
 export async function seedDemoTransactions(): Promise<void> {
@@ -479,14 +624,17 @@ export async function seedDemoTransactions(): Promise<void> {
       );
     }
   });
+  scheduleAutoSnapshot();
 }
 
 export async function resetAllData(): Promise<void> {
+  clearAutoSnapshotFile();
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM transactions');
     await db.runAsync('DELETE FROM wallets');
     await db.runAsync('DELETE FROM categories');
+    await db.runAsync("DELETE FROM app_meta WHERE key='defaults_seeded'");
     await db.runAsync("DELETE FROM sqlite_sequence WHERE name IN ('transactions','wallets','categories')");
   });
   await seedDefaults(db);
@@ -495,9 +643,14 @@ export async function resetAllData(): Promise<void> {
 export async function getAllForBackup(): Promise<BackupPayload> {
   const db = await getDb();
   const wallets = await db.getAllAsync<Wallet>('SELECT * FROM wallets ORDER BY id');
-  const categories = await db.getAllAsync<Category>('SELECT * FROM categories ORDER BY id');
+  const categories = await db.getAllAsync<Category>('SELECT * FROM categories ORDER BY sort_order ASC, id ASC');
   const transactions = await db.getAllAsync<Transaction>('SELECT * FROM transactions ORDER BY id');
-  return { app: 'so-chi-tieu', version: 1, exportedAt: new Date().toISOString(), wallets, categories, transactions };
+  const metaRows = await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM app_meta');
+  const meta: Record<string, string> = {};
+  for (const row of metaRows) {
+    if (row.key && typeof row.value === 'string') meta[row.key] = row.value;
+  }
+  return { app: 'so-chi-tieu', version: 1, exportedAt: new Date().toISOString(), wallets, categories, transactions, meta };
 }
 
 export async function restoreFromPayload(p: BackupPayload): Promise<void> {
@@ -525,5 +678,12 @@ export async function restoreFromPayload(p: BackupPayload): Promise<void> {
         t.id, t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
       );
     }
+    if (p.meta) {
+      for (const [k, v] of Object.entries(p.meta)) {
+        await db.runAsync('INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)', k, v);
+      }
+    }
+    await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('defaults_seeded', '1')");
   });
+  scheduleAutoSnapshot();
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -6,19 +6,37 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { MonthlySummary, TransactionWithDetails } from '../types';
 import { getMonthlySummary, getTransactions } from '../db/database';
-import { formatVND, shiftMonthKey } from '../utils/format';
+import { formatVND, getMonthKey, shiftMonthKey } from '../utils/format';
 import { selection } from '../utils/haptics';
 import TransactionItem from '../components/TransactionItem';
 
 const MASKED_AMOUNT = '•••••••• ₫';
 
 export default function HomeScreen() {
-  const { wallets, selectedMonth, refreshKey, theme, themeMode, openTxModal, profile, openAccountModal } = useApp();
+  const { wallets, selectedMonth, setSelectedMonth, refreshKey, theme, themeMode, openTxModal, profile, openAccountModal, hideBalance, toggleHideBalance } = useApp();
   const navigation = useNavigation<any>();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [prevSummary, setPrevSummary] = useState<MonthlySummary | null>(null);
   const [recentTxs, setRecentTxs] = useState<TransactionWithDetails[]>([]);
-  const [hideBalance, setHideBalance] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [profile.avatarUri]);
+
+  useEffect(() => {
+    const resetHome = () => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      setSelectedMonth(getMonthKey(new Date()));
+    };
+    const unsubFocus = navigation.addListener('focus', resetHome);
+    const unsubTabPress = navigation.addListener('tabPress', resetHome);
+    return () => {
+      unsubFocus();
+      unsubTabPress();
+    };
+  }, [navigation, setSelectedMonth]);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,7 +64,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top']}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
         {/* Top Header + Name & Avatar */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
           <View style={{ flex: 1, marginRight: 10 }}>
@@ -77,9 +95,9 @@ export default function HomeScreen() {
                 width: 44,
                 height: 44,
                 borderRadius: 22,
-                backgroundColor: profile.avatarColor + '24',
+                backgroundColor: theme.primarySoft,
                 borderWidth: 2,
-                borderColor: profile.avatarColor,
+                borderColor: theme.primary,
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: 'hidden',
@@ -90,10 +108,15 @@ export default function HomeScreen() {
                 elevation: 2,
               }}
             >
-              {profile.avatarUri ? (
-                <Image source={{ uri: profile.avatarUri }} style={{ width: 44, height: 44 }} resizeMode="cover" />
+              {profile.avatarUri && !avatarLoadFailed ? (
+                <Image
+                  source={{ uri: profile.avatarUri }}
+                  style={{ width: 44, height: 44 }}
+                  resizeMode="cover"
+                  onError={() => setAvatarLoadFailed(true)}
+                />
               ) : (
-                <Ionicons name={profile.avatarIcon as any} size={22} color={profile.avatarColor} />
+                <Ionicons name="person" size={22} color={theme.primary} />
               )}
             </View>
           </TouchableOpacity>
@@ -116,32 +139,53 @@ export default function HomeScreen() {
             elevation: 6,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ color: '#ffffffcc', fontSize: 13, fontWeight: '600' }}>Số dư hiện tại</Text>
-            <Pressable
-              onPress={() => {
-                selection();
-                setHideBalance((v) => !v);
-              }}
-              hitSlop={10}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={{ color: theme.heroTextMuted, fontSize: 13, fontWeight: '600' }}>Số dư hiện tại</Text>
+              <Pressable
+                onPress={() => {
+                  selection();
+                  toggleHideBalance();
+                }}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
+                style={({ pressed }) => ({
+                  padding: 4,
+                  borderRadius: 12,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Ionicons
+                  name={hideBalance ? 'eye-off-outline' : 'eye-outline'}
+                  size={18}
+                  color={theme.heroTextMuted}
+                />
+              </Pressable>
+            </View>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('Cài đặt', { openWalletsAt: Date.now() })}
+              activeOpacity={0.7}
+              hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
-              style={({ pressed }) => ({
-                padding: 4,
-                borderRadius: 12,
-                opacity: pressed ? 0.6 : 1,
-              })}
+              accessibilityLabel="Ví của tôi"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 2,
+                backgroundColor: theme.heroPillBg,
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+              }}
             >
-              <Ionicons
-                name={hideBalance ? 'eye-off-outline' : 'eye-outline'}
-                size={18}
-                color="#ffffffcc"
-              />
-            </Pressable>
+              <Text style={{ color: theme.heroText, fontSize: 12, fontWeight: '700' }}>Ví của tôi</Text>
+              <Ionicons name="chevron-forward" size={14} color={theme.heroText} />
+            </TouchableOpacity>
           </View>
           <Text
             style={{
-              color: '#fff',
+              color: theme.heroText,
               fontSize: 32,
               fontWeight: '800',
               marginTop: 4,
@@ -200,7 +244,7 @@ export default function HomeScreen() {
           >
             <Text style={{ color: theme.text, fontWeight: '800', fontSize: 15 }}>Giao dịch gần đây</Text>
             <TouchableOpacity
-              onPress={() => navigation.navigate('Lịch sử')}
+              onPress={() => navigation.navigate('Lịch sử', { jumpToLatestAt: Date.now() })}
               style={{ flexDirection: 'row', alignItems: 'center' }}
             >
               <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>Xem lịch sử</Text>

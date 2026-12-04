@@ -373,15 +373,26 @@ export default function TransactionModal() {
           )}
 
           <View style={{ flexDirection: 'row', backgroundColor: theme.cardSoft, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: theme.border }}>
-            {TYPES.map((t) => (
-              <TouchableOpacity
-                key={t}
-                onPress={() => changeType(t)}
-                style={{ flex: 1, paddingVertical: 9, borderRadius: 12, alignItems: 'center', backgroundColor: type === t ? theme.card : 'transparent' }}
-              >
-                <Text style={{ fontWeight: '700', color: type === t ? typeColor[t] : theme.textSecondary }}>{TYPE_LABEL[t]}</Text>
-              </TouchableOpacity>
-            ))}
+            {TYPES.map((t) => {
+              const isSelected = type === t;
+              return (
+                <TouchableOpacity
+                  key={t}
+                  onPress={() => changeType(t)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    backgroundColor: isSelected ? theme.card : 'transparent',
+                    borderWidth: 1,
+                    borderColor: isSelected ? typeColor[t] + '38' : 'transparent',
+                  }}
+                >
+                  <Text style={{ fontWeight: '700', color: isSelected ? typeColor[t] : theme.textSecondary }}>{TYPE_LABEL[t]}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           <Text style={label}>SỐ TIỀN</Text>
@@ -393,6 +404,7 @@ export default function TransactionModal() {
                 alignItems: 'center',
                 paddingVertical: 8,
                 paddingHorizontal: 14,
+                borderColor: amount > 0 ? accent + '55' : theme.border,
               },
             ]}
           >
@@ -434,7 +446,7 @@ export default function TransactionModal() {
                     borderColor: theme.border,
                   }}
                 >
-                  <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13, fontVariant: ['tabular-nums'] }}>
+                  <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 13, fontVariant: ['tabular-nums'] }}>
                     +{q / 1000}k
                   </Text>
                 </TouchableOpacity>
@@ -579,7 +591,7 @@ export default function TransactionModal() {
                 backgroundColor: accent,
                 alignItems: 'center',
                 justifyContent: 'center',
-                shadowColor: '#000',
+                shadowColor: accent,
                 shadowOpacity: 0.28,
                 shadowRadius: 6,
                 shadowOffset: { width: 0, height: 3 },

@@ -16,12 +16,28 @@ import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { colorPalette } from '../constants/theme';
 
-const AVATAR_ICONS = [
-  'person', 'happy', 'paw', 'sparkles', 'rocket', 'heart',
-  'star', 'planet', 'cafe', 'game-controller', 'musical-notes', 'wallet',
-];
+const AVATAR_FILENAME = 'user-avatar.jpg';
+
+function extractDocumentFilename(uri: string | null): string | null {
+  if (!uri || /^(https?:|data:)/i.test(uri)) return null;
+  const qIdx = uri.indexOf('?');
+  const clean = qIdx >= 0 ? uri.slice(0, qIdx) : uri;
+  const docIdx = clean.lastIndexOf('/Documents/');
+  if (docIdx >= 0) return clean.slice(docIdx + '/Documents/'.length) || null;
+  if (!clean.includes('/') && !clean.includes(':')) return clean;
+  return null;
+}
+
+function safelyDeleteDocumentFile(filename: string | null): void {
+  if (!filename) return;
+  try {
+    const file = new File(Paths.document, filename);
+    if (file.exists) file.delete();
+  } catch {
+    // Ignore file cleanup errors
+  }
+}
 
 export default function AccountModal() {
   const { accountModalOpen, closeAccountModal, profile, updateProfile, theme } = useApp();
@@ -31,8 +47,11 @@ export default function AccountModal() {
   const [editingName, setEditingName] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
-  const [avatarIcon, setAvatarIcon] = useState('person');
-  const [avatarColor, setAvatarColor] = useState('#3B82F6');
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [avatarUri]);
 
   useEffect(() => {
     if (!accountModalOpen) return;
@@ -40,16 +59,14 @@ export default function AccountModal() {
     setEditingName(false);
     setAvatarMenuOpen(false);
     setAvatarUri(profile.avatarUri);
-    setAvatarIcon(profile.avatarIcon);
-    setAvatarColor(profile.avatarColor);
   }, [accountModalOpen, profile]);
 
-  const persist = (overrides?: Partial<{ name: string; avatarUri: string | null; avatarIcon: string; avatarColor: string }>) => {
+  const persist = (overrides?: Partial<{ name: string; avatarUri: string | null }>) => {
     const next = {
       name: (overrides?.name ?? name).trim(),
       avatarUri: overrides && 'avatarUri' in overrides ? overrides.avatarUri ?? null : avatarUri,
-      avatarIcon: overrides?.avatarIcon ?? avatarIcon,
-      avatarColor: overrides?.avatarColor ?? avatarColor,
+      avatarIcon: 'person',
+      avatarColor: profile.avatarColor || theme.primary,
     };
     updateProfile(next).catch(() => {});
   };
@@ -62,13 +79,17 @@ export default function AccountModal() {
   };
 
   const savePickedAsset = (uri: string) => {
-    const extMatch = uri.match(/\.(jpg|jpeg|png|webp|heic)$/i);
-    const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
+    const prevFilename = extractDocumentFilename(avatarUri ?? profile.avatarUri);
+    if (prevFilename && prevFilename !== AVATAR_FILENAME) {
+      safelyDeleteDocumentFile(prevFilename);
+    }
     const src = new File(uri);
-    const dest = new File(Paths.document, `user-avatar-${Date.now()}.${ext}`);
+    const dest = new File(Paths.document, AVATAR_FILENAME);
+    if (dest.exists) dest.delete();
     src.copy(dest);
-    setAvatarUri(dest.uri);
-    persist({ avatarUri: dest.uri });
+    const bustedUri = `${dest.uri}?v=${Date.now()}`;
+    setAvatarUri(bustedUri);
+    persist({ avatarUri: bustedUri });
   };
 
   const pickAvatarImage = async () => {
@@ -114,19 +135,13 @@ export default function AccountModal() {
 
   const removeAvatarImage = () => {
     setAvatarMenuOpen(false);
+    const prevFilename = extractDocumentFilename(avatarUri ?? profile.avatarUri);
+    if (prevFilename && prevFilename !== AVATAR_FILENAME) {
+      safelyDeleteDocumentFile(prevFilename);
+    }
+    safelyDeleteDocumentFile(AVATAR_FILENAME);
     setAvatarUri(null);
     persist({ avatarUri: null });
-  };
-
-  const selectIcon = (ic: string) => {
-    setAvatarUri(null);
-    setAvatarIcon(ic);
-    persist({ avatarUri: null, avatarIcon: ic });
-  };
-
-  const selectColor = (c: string) => {
-    setAvatarColor(c);
-    persist({ avatarColor: c });
   };
 
   const handleClose = () => {
@@ -193,18 +208,23 @@ export default function AccountModal() {
                     width: 96,
                     height: 96,
                     borderRadius: 48,
-                    backgroundColor: avatarColor + '24',
+                    backgroundColor: theme.primarySoft,
                     borderWidth: 3,
-                    borderColor: avatarColor,
+                    borderColor: theme.primary,
                     alignItems: 'center',
                     justifyContent: 'center',
                     overflow: 'hidden',
                   }}
                 >
-                  {avatarUri ? (
-                    <Image source={{ uri: avatarUri }} style={{ width: 96, height: 96 }} resizeMode="cover" />
+                  {avatarUri && !avatarLoadFailed ? (
+                    <Image
+                      source={{ uri: avatarUri }}
+                      style={{ width: 96, height: 96 }}
+                      resizeMode="cover"
+                      onError={() => setAvatarLoadFailed(true)}
+                    />
                   ) : (
-                    <Ionicons name={avatarIcon as any} size={44} color={avatarColor} />
+                    <Ionicons name="person" size={44} color={theme.primary} />
                   )}
                 </View>
                 <View
@@ -272,65 +292,6 @@ export default function AccountModal() {
                   <Ionicons name="pencil-outline" size={17} color={theme.primary} style={{ marginLeft: 8 }} />
                 </TouchableOpacity>
               )}
-            </View>
-
-            {/* Chọn Avatar biểu tượng nhanh */}
-            <View
-              style={{
-                backgroundColor: theme.card,
-                borderRadius: 22,
-                padding: 16,
-                marginTop: 14,
-                borderWidth: 1,
-                borderColor: theme.border,
-              }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '700', color: theme.textSecondary, marginBottom: 10 }}>
-                HOẶC CHỌN BIỂU TƯỢNG AVATAR
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {AVATAR_ICONS.map((ic) => {
-                  const active = !avatarUri && avatarIcon === ic;
-                  return (
-                    <TouchableOpacity
-                      key={ic}
-                      onPress={() => selectIcon(ic)}
-                      style={{
-                        width: 48,
-                        height: 48,
-                        borderRadius: 24,
-                        backgroundColor: avatarColor + '22',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderWidth: active ? 2.5 : 1,
-                        borderColor: active ? avatarColor : 'transparent',
-                      }}
-                    >
-                      <Ionicons name={ic as any} size={22} color={avatarColor} />
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={{ fontSize: 13, fontWeight: '700', color: theme.textSecondary, marginTop: 16, marginBottom: 10 }}>
-                MÀU AVATAR
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {colorPalette.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    onPress={() => selectColor(c)}
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 17,
-                      backgroundColor: c,
-                      borderWidth: avatarColor === c ? 3 : 0,
-                      borderColor: theme.text,
-                    }}
-                  />
-                ))}
-              </View>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

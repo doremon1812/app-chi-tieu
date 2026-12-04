@@ -75,9 +75,52 @@ const CATEGORY_HINTS: { categoryNames: string[]; keywords: string[] }[] = [
   },
 ];
 
-function isIgnoredNumberContext(textBefore: string): boolean {
-  const tail = textBefore.slice(-36).toLowerCase();
-  return /(số dư cuối|so du cuoi|số dư|so du|\bsd\s*:|\bsd\s+|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|nhận đến|\btk\b|\bstk\b|tài khoản thanh toán|tai khoan thanh toan|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|ref|sđt|sdt|#)\s*[:.]?\s*$/i.test(tail);
+const IGNORE_IMMEDIATE_PREFIX_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số dư cuối|so du cuoi|số dư khả dụng|so du kha dung|số dư ví|so du vi|số dư|so du|sd|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|nhận đến|nhan den|tk|stk|tài khoản thanh toán|tai khoan thanh toan|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|mã tham chiếu|ma tham chieu|ref|sđt|sdt|số điện thoại|so dien thoai|phí giao dịch|phi giao dich|phí chuyển|phi chuyen|phí dịch vụ|phi dich vu|phí|phi|fee|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi|trả lại|tra lai|#)(?=$|[^a-zA-ZÀ-ỹ])[^0-9\n]{0,24}$/i;
+
+const IGNORE_PROMO_OR_WIDGET_LINE_RE = /(?:^|[^a-zA-ZÀ-ỹ])(hoàn ngay|hoan ngay|hoàn đến|hoan den|hoàn tối đa|hoan toi da|nhận ngay|nhan ngay|nhận đến|nhan den|ưu đãi|uu dai|giảm ngay|giam ngay|giảm đến|giam den|giảm tối đa|giam toi da|giảm|giam|voucher|khuyến mãi|khuyen mai|lì xì|li xi|rinh ngay|rinh|trúng thưởng|trung thuong|trúng ngay|trung ngay|trúng|trung|chỉ từ|chi tu|lên đến|len den|tối đa|toi da|cho đơn|cho don|đơn từ|don tu|tặng ngay|tang ngay|tặng đến|tang den|quà tặng|qua tang|nhận quà|nhan qua|giới thiệu bạn|gioi thieu ban|điểm tin cậy|diem tin cay|momo xu|xu|heo vàng|heo vang|thẻ quà|the qua|mã giảm|ma giam|tiết kiệm|tiet kiem|ví trả sau|vi tra sau|túi thần tài|tui than tai|sinh lời|sinh loi|lãi suất|lai suat|tiền lời|tien loi|tích lũy|tich luy|đầu tư|dau tu|vay nhanh|fastmoney|trả góp|tra gop|tổng chi|tong chi|chi tiêu tháng|chi tieu thang|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|ngân sách|ngan sach|đã chi|da chi|so với tháng|so voi thang|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi)(?=$|[^a-zA-ZÀ-ỹ])/i;
+
+const IGNORE_AFTER_IN_LINE_RE = /^\s*(?:\/\s*(?:tháng|thang|năm|nam|ngày|ngay|lần|lan|đơn|don|giao dịch|gd|người|nguoi)|(?:cho đơn|cho don|đơn từ|don tu|voucher|ưu đãi|uu dai|lì xì|li xi|momo xu|heo vàng|điểm tin cậy|tiền thưởng|quà tặng)(?=$|[^a-zA-ZÀ-ỹ]))/i;
+
+const SOFT_REWARD_CONTEXT_RE = /(?:^|[^a-zA-ZÀ-ỹ])(hoàn tiền|hoan tien|thưởng|thuong|tặng|tang|quà|qua|cashback|bonus)(?=$|[^a-zA-ZÀ-ỹ])/i;
+
+const RECEIPT_SCREEN_RE = /(giao dịch thành công|chuyển tiền thành công|chuyển khoản thành công|thanh toán thành công|nhận tiền thành công|nạp tiền thành công|rút tiền thành công|chi tiết giao dịch|biên lai giao dịch|mã giao dịch|nguồn tiền|phí giao dịch|quản lý chi tiêu|tổng thanh toán|tổng cộng|thành tiền)/i;
+
+const TX_TOTAL_LABEL_RE = /(?:^|[^a-zA-ZÀ-ỹ])(tổng\s*cộng|tong\s*cong|tổng\s*thanh\s*toán|tong\s*thanh\s*toan|tổng\s*tiền|tong\s*tien|thành\s*tiền|thanh\s*tien|tổng\s*hóa\s*đơn|tong\s*hoa\s*don|grand\s*total|total\s*amount|total)(?=$|[^a-zA-ZÀ-ỹ])(?![^0-9\n]{0,16}(?:hoàn|hoan|thưởng|thuong|ưu đãi|uu dai|giảm|giam|chi|tiết kiệm|tiet kiem|tích lũy|tich luy|lời|loi|lãi|lai|hạn mức|han muc|khách đưa|khach dua))[^0-9\n]{0,20}$/i;
+
+const TX_AMOUNT_LABEL_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số\s*tiền(?:\s*(?:giao\s*dịch|giao\s*dich|gd|chuyển|chuyen|thanh\s*toán|thanh\s*toan))?|so\s*tien(?:\s*(?:giao\s*dich|gd|chuyen|thanh\s*toan))?)(?=$|[^a-zA-ZÀ-ỹ])(?![^0-9\n]{0,16}(?:hoàn|hoan|thưởng|thuong|giảm|giam|tối thiểu|toi thieu|tối đa|toi da|còn lại|con lai))[^0-9\n]{0,16}$/i;
+
+const TX_STATUS_HEADER_RE = /(?:giao dịch|chuyển tiền|chuyển khoản|thanh toán|nhận tiền|nạp tiền|rút tiền)\s*thành công|chi tiết giao dịch|biên lai giao dịch/i;
+
+const TX_ACTION_VERB_RE = /(?:vừa\s*(?:thanh toán|chuyển|nhận|nạp|rút|được)|đã\s*(?:thanh toán|chuyển|nhận)|thanh toán\s*thành công|chuyển tiền\s*thành công|nhận được)[^0-9\n]{0,24}$/i;
+
+function isIgnoredNumberContext(
+  textBefore: string,
+  line?: string,
+  afterInLine?: string,
+  prevLine?: string,
+): boolean {
+  const beforeInLine = line != null ? textBefore.slice(textBefore.lastIndexOf('\n') + 1) : textBefore.slice(-36);
+  if (IGNORE_IMMEDIATE_PREFIX_RE.test(beforeInLine)) return true;
+
+  if (afterInLine && IGNORE_AFTER_IN_LINE_RE.test(afterInLine)) return true;
+
+  if (line) {
+    // Bank notifications often put "SD TK 001100... -150,000VND" on one line;
+    // only treat whole-line balance/account matches as promo/widget when not a bank notification line with a signed amount.
+    const hasBankAcctPrefix = /(?:^|[^a-zA-ZÀ-ỹ])(sd\s*tk|tk|stk|tài khoản|tai khoan)(?=$|[^a-zA-ZÀ-ỹ])\s*\d/i.test(beforeInLine);
+    if (!hasBankAcctPrefix && IGNORE_PROMO_OR_WIDGET_LINE_RE.test(line)) {
+      return true;
+    }
+  }
+
+  // Label on previous line (e.g. "Phí giao dịch\n3.300đ" or "Số dư ví\n1.250.000đ")
+  if (beforeInLine.trim() === '' && prevLine) {
+    if (IGNORE_IMMEDIATE_PREFIX_RE.test(prevLine) || IGNORE_PROMO_OR_WIDGET_LINE_RE.test(prevLine)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function parseDigits(raw: string): number | null {
@@ -88,58 +131,177 @@ function parseDigits(raw: string): number | null {
   return n;
 }
 
+interface AmountCandidate {
+  amount: number;
+  sign: '+' | '-' | null;
+  start: number;
+  end: number;
+  score: number;
+  isTotalLabel: boolean;
+}
+
+function getLineContext(text: string, start: number, end: number) {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const nextNl = text.indexOf('\n', end);
+  const lineEnd = nextNl === -1 ? text.length : nextNl;
+  const line = text.slice(lineStart, lineEnd).trim();
+  const beforeInLine = text.slice(lineStart, start);
+  const afterInLine = text.slice(end, lineEnd);
+
+  const prevLines: string[] = [];
+  let cursor = lineStart - 1;
+  while (cursor > 0 && prevLines.length < 2) {
+    const prevStart = text.lastIndexOf('\n', cursor - 1) + 1;
+    const content = text.slice(prevStart, cursor).trim();
+    if (content) prevLines.push(content);
+    cursor = prevStart - 1;
+  }
+
+  const isStandaloneLine = /^[+\-−–—]?\s*[\d., ]+\s*(?:vnđ|vnd|đ|₫)?\s*$/i.test(line);
+
+  return {
+    line,
+    beforeInLine,
+    afterInLine,
+    prevLine: prevLines[0] ?? '',
+    prev2Line: prevLines[1] ?? '',
+    isStandaloneLine,
+  };
+}
+
 export function extractAmountAndSign(rawText: string): { amount: number | null; sign: '+' | '-' | null } {
-  const text = rawText.replace(/\u00A0/g, ' ');
+  const text = rawText.replace(/\u00A0/g, ' ').replace(/\r\n?/g, '\n');
+  const nonEmptyLines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const isReceiptScreen = nonEmptyLines.length >= 3 && RECEIPT_SCREEN_RE.test(text);
 
-  // 0. Ưu tiên dòng tổng tiền trên hóa đơn giấy (Tổng cộng / Thành tiền / Tổng thanh toán / Total)
-  const receiptTotalRe = /(?:tổng\s*cộng|tổng\s*thanh\s*toán|tổng\s*tiền|thành\s*tiền|tổng\s*hóa\s*đơn|grand\s*total|total\s*amount|\btotal\b)[^\d\n]{0,20}([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})/gi;
+  const candidates: AmountCandidate[] = [];
+  const coveredSpans: { start: number; end: number }[] = [];
+
+  const isCovered = (start: number, end: number) =>
+    coveredSpans.some((s) => start >= s.start && end <= s.end);
+
+  const addCandidate = (
+    rawNumber: string,
+    sign: '+' | '-' | null,
+    start: number,
+    end: number,
+    baseScore: number,
+    hasCurrencyOrSign: boolean,
+  ) => {
+    if (isCovered(start, end)) return;
+    const amount = parseDigits(rawNumber);
+    if (amount == null) return;
+
+    const ctx = getLineContext(text, start, end);
+    const textBefore = text.slice(0, start);
+    if (isIgnoredNumberContext(textBefore, ctx.line, ctx.afterInLine, ctx.prevLine)) {
+      return;
+    }
+
+    let score = baseScore;
+    let resolvedSign = sign;
+    let isTotalLabel = false;
+
+    const emptyBefore = ctx.beforeInLine.trim() === '';
+    const hasTotalLabel =
+      TX_TOTAL_LABEL_RE.test(ctx.beforeInLine) ||
+      (emptyBefore && TX_TOTAL_LABEL_RE.test(ctx.prevLine));
+    const hasAmountLabel =
+      TX_AMOUNT_LABEL_RE.test(ctx.beforeInLine) ||
+      (emptyBefore && TX_AMOUNT_LABEL_RE.test(ctx.prevLine));
+
+    if (hasTotalLabel) {
+      score += 95;
+      isTotalLabel = true;
+      if (resolvedSign == null) resolvedSign = '-';
+    } else if (hasAmountLabel) {
+      score += 80;
+    }
+
+    if (
+      TX_STATUS_HEADER_RE.test(ctx.beforeInLine) ||
+      (ctx.isStandaloneLine && TX_STATUS_HEADER_RE.test(ctx.prevLine))
+    ) {
+      score += 75;
+    } else if (!hasTotalLabel && !hasAmountLabel && ctx.isStandaloneLine && TX_STATUS_HEADER_RE.test(ctx.prev2Line)) {
+      score += 55;
+    }
+
+    if (ctx.isStandaloneLine && hasCurrencyOrSign) {
+      score += 35;
+    }
+
+    if (TX_ACTION_VERB_RE.test(ctx.beforeInLine)) {
+      score += 50;
+    }
+
+    const hasSoftReward =
+      SOFT_REWARD_CONTEXT_RE.test(ctx.line) ||
+      (emptyBefore && SOFT_REWARD_CONTEXT_RE.test(ctx.prevLine));
+    if (hasSoftReward && isReceiptScreen) {
+      score -= 150;
+    }
+
+    if (!ctx.isStandaloneLine && ctx.line.length > 45 && !hasTotalLabel && !hasAmountLabel && !TX_ACTION_VERB_RE.test(ctx.beforeInLine)) {
+      score -= 15;
+    }
+
+    // Reject heavily penalized promo/reward candidates on receipt screens
+    if (score <= 0) return;
+
+    coveredSpans.push({ start, end });
+    candidates.push({ amount, sign: resolvedSign, start, end, score, isTotalLabel });
+  };
+
   let m: RegExpExecArray | null;
-  let lastReceiptTotal: number | null = null;
-  while ((m = receiptTotalRe.exec(text)) !== null) {
-    const val = parseDigits(m[1]);
-    if (val != null && val >= 1000) lastReceiptTotal = val;
-  }
-  if (lastReceiptTotal != null) {
-    return { amount: lastReceiptTotal, sign: '-' };
-  }
 
-  // 1. Ưu tiên cao nhất: số tiền có dấu +/- VÀ có đơn vị tiền (VD: -55.000đ, +15,000,000 VND)
-  const signedCurrencyRe = /([+-])\s*([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
+  // 1. Số tiền có dấu +/- VÀ có đơn vị tiền (VD: -55.000đ, +15,000,000 VND)
+  const signedCurrencyRe = /([+\-−–—])\s*([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
   while ((m = signedCurrencyRe.exec(text)) !== null) {
-    const before = text.slice(0, m.index);
-    if (isIgnoredNumberContext(before)) continue;
-    const val = parseDigits(m[2]);
-    if (val != null) return { amount: val, sign: m[1] === '+' ? '+' : '-' };
+    addCandidate(m[2], m[1] === '+' ? '+' : '-', m.index, m.index + m[0].length, 60, true);
   }
 
-  // 2. Số tiền có đơn vị tiền đ / ₫ / VND / VNĐ (VD: biên lai MoMo "1.000 đ")
+  // 2. Số tiền có đơn vị tiền đ / ₫ / VND / VNĐ (VD: biên lai MoMo "55.000 đ")
   const currencyRe = /([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
   while ((m = currencyRe.exec(text)) !== null) {
-    const before = text.slice(0, m.index);
-    if (isIgnoredNumberContext(before)) continue;
-    const val = parseDigits(m[1]);
-    if (val != null) return { amount: val, sign: null };
+    addCandidate(m[1], null, m.index, m.index + m[0].length, 45, true);
   }
 
   // 3. Số tiền có dấu +/- và có phân tách hàng nghìn (tránh nhầm SĐT như "MoMo - 0384151549")
-  const signedGroupedRe = /(?:^|[\s:])([+-])\s*([1-9]\d{0,2}(?:[.,]\d{3})+)(?!\d)/gm;
+  const signedGroupedRe = /(?:^|[\s:])([+\-−–—])\s*([1-9]\d{0,2}(?:[.,]\d{3})+)(?!\d)/gm;
   while ((m = signedGroupedRe.exec(text)) !== null) {
-    const before = text.slice(0, m.index);
-    if (isIgnoredNumberContext(before)) continue;
-    const val = parseDigits(m[2]);
-    if (val != null) return { amount: val, sign: m[1] === '+' ? '+' : '-' };
+    const signOffset = m[0].indexOf(m[1]);
+    const start = m.index + signOffset;
+    addCandidate(m[2], m[1] === '+' ? '+' : '-', start, m.index + m[0].length, 35, true);
   }
 
-  // 4. Fallback: số có dấu chấm/phẩy hàng nghìn (VD: 150.000 hoặc 1,200,000)
+  // 4. Số có dấu chấm/phẩy hàng nghìn (VD: 150.000 hoặc 1,200,000)
   const groupedRe = /\b([1-9]\d{0,2}(?:[.,]\d{3})+)\b/g;
   while ((m = groupedRe.exec(text)) !== null) {
-    const before = text.slice(0, m.index);
-    if (isIgnoredNumberContext(before)) continue;
-    const val = parseDigits(m[1]);
-    if (val != null) return { amount: val, sign: null };
+    addCandidate(m[1], null, m.index, m.index + m[0].length, 15, false);
   }
 
-  return { amount: null, sign: null };
+  // 5. Số nguyên >= 1000 không có dấu phân tách nhưng đi ngay sau nhãn Tổng cộng / Số tiền trên hóa đơn
+  const labeledPlainRe = /(?:tổng\s*cộng|tong\s*cong|tổng\s*thanh\s*toán|tong\s*thanh\s*toan|tổng\s*tiền|tong\s*tien|thành\s*tiền|thanh\s*tien|tổng\s*hóa\s*đơn|số\s*tiền(?:\s*(?:giao\s*dịch|gd|chuyển|thanh\s*toán))?|grand\s*total|total\s*amount|\btotal\b)[^\d\n]{0,20}([1-9]\d{3,})(?!\d)/gi;
+  while ((m = labeledPlainRe.exec(text)) !== null) {
+    const numOffset = m[0].lastIndexOf(m[1]);
+    const start = m.index + numOffset;
+    addCandidate(m[1], null, start, start + m[1].length, 15, false);
+  }
+
+  if (candidates.length === 0) {
+    return { amount: null, sign: null };
+  }
+
+  candidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    // For paper receipts with multiple totals (e.g. subtotal + grand total), prefer the later total
+    if (a.isTotalLabel && b.isTotalLabel) return b.start - a.start;
+    // Otherwise prefer the earlier candidate in the text
+    return a.start - b.start;
+  });
+
+  return { amount: candidates[0].amount, sign: candidates[0].sign };
 }
 
 function detectWalletId(lower: string, wallets: WalletWithBalance[]): number | null {
@@ -261,12 +423,19 @@ export function parseNotificationText(
   const { amount, sign } = extractAmountAndSign(clean);
   const { date, time } = extractDateAndTime(clean);
 
+  const nonPromoLower = clean
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((l) => !IGNORE_PROMO_OR_WIDGET_LINE_RE.test(l))
+    .join('\n')
+    .toLowerCase();
+
   let type: TransactionType = 'expense';
   if (sign === '+') {
     type = 'income';
   } else if (sign === '-') {
     type = 'expense';
-  } else if (INCOME_KEYWORDS.some((k) => lower.includes(k)) && !EXPENSE_KEYWORDS.some((k) => lower.includes(k))) {
+  } else if (INCOME_KEYWORDS.some((k) => nonPromoLower.includes(k)) && !EXPENSE_KEYWORDS.some((k) => nonPromoLower.includes(k))) {
     type = 'income';
   } else {
     type = 'expense';

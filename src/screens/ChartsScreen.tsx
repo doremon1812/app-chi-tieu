@@ -10,6 +10,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
 import { CategoryStat, DailyStat, MonthComparisonStat, MonthlySummary, TransactionType } from '../types';
 import { getTypeColor, ThemeColors } from '../constants/theme';
@@ -59,6 +60,7 @@ const ChartMonthPage = memo(function ChartMonthPage({
   onChangePeriodMode,
   theme,
   isActive,
+  scrollToTopTrigger,
 }: {
   width: number;
   data: ChartMonthData | undefined;
@@ -68,12 +70,13 @@ const ChartMonthPage = memo(function ChartMonthPage({
   onChangePeriodMode: (m: PeriodMode) => void;
   theme: ThemeColors;
   isActive: boolean;
+  scrollToTopTrigger: number;
 }) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [isActive]);
+  }, [isActive, scrollToTopTrigger]);
 
   const typeColor = getTypeColor(theme);
   const summary = data?.summary ?? null;
@@ -221,19 +224,48 @@ const ChartMonthPage = memo(function ChartMonthPage({
 });
 
 export default function ChartsScreen() {
-  const { refreshKey, theme } = useApp();
+  const { refreshKey, theme, chartPeriodMode: periodMode, setChartPeriodMode: setPeriodMode } = useApp();
+  const navigation = useNavigation<any>();
   const { width } = useWindowDimensions();
 
   const anchorMonth = useRef(getMonthKey(new Date())).current;
   const months = useMemo(() => buildMonthWindow(anchorMonth), [anchorMonth]);
   const [chartMonth, setChartMonth] = useState(anchorMonth);
   const [type, setType] = useState<TransactionType>('expense');
-  const [periodMode, setPeriodMode] = useState<PeriodMode>('week');
 
   const pagerRef = useRef<FlatList<string>>(null);
   const activeIndexRef = useRef(PAST_MONTHS);
   const isUserDraggingRef = useRef(false);
+  const [scrollToTopTrigger, setScrollToTopTrigger] = useState(0);
   const [cache, setCache] = useState<Record<string, ChartMonthData>>({});
+
+  const resetToLatest = useCallback(() => {
+    const latestMonth = getMonthKey(new Date());
+    const latestIdx = months.indexOf(latestMonth);
+    const resolvedIdx = latestIdx >= 0 ? latestIdx : PAST_MONTHS;
+    const resolvedMonth = months[resolvedIdx];
+
+    isUserDraggingRef.current = false;
+    activeIndexRef.current = resolvedIdx;
+    setChartMonth(resolvedMonth);
+    pagerRef.current?.scrollToIndex({ index: resolvedIdx, animated: false });
+    setScrollToTopTrigger((c) => c + 1);
+  }, [months]);
+
+  useEffect(() => {
+    const unsubFocus = navigation.addListener('focus', () => {
+      resetToLatest();
+    });
+    const unsubTabPress = navigation.addListener('tabPress', () => {
+      if (navigation.isFocused()) {
+        resetToLatest();
+      }
+    });
+    return () => {
+      unsubFocus();
+      unsubTabPress();
+    };
+  }, [navigation, resetToLatest]);
 
   useEffect(() => {
     setCache({});
@@ -345,6 +377,7 @@ export default function ChartsScreen() {
             onChangePeriodMode={setPeriodMode}
             theme={theme}
             isActive={monthKey === chartMonth}
+            scrollToTopTrigger={monthKey === chartMonth ? scrollToTopTrigger : 0}
           />
         )}
       />

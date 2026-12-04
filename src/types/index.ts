@@ -1,5 +1,6 @@
 export type WalletType = 'cash' | 'bank' | 'ewallet' | 'credit' | 'savings';
 export type TransactionType = 'expense' | 'income' | 'transfer';
+export type ChartPeriodMode = 'day' | 'week' | 'month';
 
 export interface Wallet {
   id: number;
@@ -69,6 +70,7 @@ export interface BackupPayload {
   wallets: Wallet[];
   categories: Category[];
   transactions: Transaction[];
+  meta?: Record<string, string>;
 }
 
 export interface UserProfile {

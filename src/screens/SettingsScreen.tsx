@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { getLastBackupTime, resetAllData, seedDemoTransactions } from '../db/database';
@@ -11,6 +12,10 @@ import SmartRecordModal from '../components/SmartRecordModal';
 
 export default function SettingsScreen() {
   const { refreshAll, theme, themeMode, toggleTheme, profile, openAccountModal } = useApp();
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const lastHandledWalletsAtRef = useRef<number | null>(null);
   const insets = useSafeAreaInsets();
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,6 +23,31 @@ export default function SettingsScreen() {
   const [catsOpen, setCatsOpen] = useState(false);
   const [smartOpen, setSmartOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [profile.avatarUri]);
+
+  const openWalletsAt = route.params?.openWalletsAt;
+  useEffect(() => {
+    if (typeof openWalletsAt === 'number' && openWalletsAt !== lastHandledWalletsAtRef.current) {
+      lastHandledWalletsAtRef.current = openWalletsAt;
+      setWalletsOpen(true);
+    }
+  }, [openWalletsAt]);
+
+  useEffect(() => {
+    const scrollTop = () => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    };
+    const unsubFocus = navigation.addListener('focus', scrollTop);
+    const unsubTabPress = navigation.addListener('tabPress', scrollTop);
+    return () => {
+      unsubFocus();
+      unsubTabPress();
+    };
+  }, [navigation]);
 
   const card = {
     backgroundColor: theme.card,
@@ -96,7 +126,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top']}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
         {/* Danh sách mục chọn cài đặt */}
         <View
           style={{
@@ -122,19 +152,24 @@ export default function SettingsScreen() {
                 width: 28,
                 height: 28,
                 borderRadius: 14,
-                backgroundColor: profile.avatarColor + '24',
+                backgroundColor: theme.primarySoft,
                 borderWidth: 1.5,
-                borderColor: profile.avatarColor,
+                borderColor: theme.primary,
                 alignItems: 'center',
                 justifyContent: 'center',
                 overflow: 'hidden',
                 marginRight: 14,
               }}
             >
-              {profile.avatarUri ? (
-                <Image source={{ uri: profile.avatarUri }} style={{ width: 28, height: 28 }} resizeMode="cover" />
+              {profile.avatarUri && !avatarLoadFailed ? (
+                <Image
+                  source={{ uri: profile.avatarUri }}
+                  style={{ width: 28, height: 28 }}
+                  resizeMode="cover"
+                  onError={() => setAvatarLoadFailed(true)}
+                />
               ) : (
-                <Ionicons name={profile.avatarIcon as any} size={15} color={profile.avatarColor} />
+                <Ionicons name="person" size={15} color={theme.primary} />
               )}
             </View>
             <Text style={{ flex: 1, fontSize: 16, fontWeight: '500', color: theme.text }}>Tài khoản</Text>

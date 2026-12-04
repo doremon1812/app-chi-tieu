@@ -16,7 +16,7 @@ interface Props {
 }
 
 const WTYPES = Object.keys(WALLET_TYPE_LABEL) as WalletType[];
-const WALLET_ICONS = ['wallet', 'cash', 'card', 'phone-portrait', 'business'];
+const WALLET_ICONS = ['wallet', 'cash', 'card', 'phone-portrait', 'business', 'save'];
 
 export default function WalletModal({ visible, wallet, onClose, onSaved }: Props) {
   const { theme } = useApp();
@@ -26,6 +26,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
   const [negative, setNegative] = useState(false);
   const [color, setColor] = useState(colorPalette[0]);
   const [icon, setIcon] = useState('wallet');
+  const [saving, setSaving] = useState(false);
 
   const label = { color: theme.textSecondary, fontSize: 12, marginTop: 14, marginBottom: 6, fontWeight: '700' as const };
   const input = {
@@ -35,11 +36,14 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
 
   useEffect(() => {
     if (!visible) return;
+    setSaving(false);
     if (wallet) {
+      const initBal = Number(wallet.initial_balance) || 0;
+      const absBal = Math.round(Math.abs(initBal));
       setName(wallet.name);
       setType(wallet.type);
-      setBalanceText(String(Math.abs(wallet.initial_balance)));
-      setNegative(wallet.initial_balance < 0);
+      setBalanceText(absBal > 0 ? String(absBal) : '');
+      setNegative(initBal < 0);
       setColor(wallet.color);
       setIcon(wallet.icon);
     } else {
@@ -53,14 +57,19 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
   }, [visible, wallet]);
 
   const save = async () => {
+    if (saving) return;
     if (!name.trim()) return Alert.alert('Thiếu tên', 'Vui lòng nhập tên ví.');
-    const bal = parseAmountInput(balanceText) * (negative ? -1 : 1);
+    const rawBal = parseAmountInput(balanceText);
+    const bal = rawBal === 0 ? 0 : rawBal * (negative ? -1 : 1);
+    setSaving(true);
     try {
       if (wallet) await updateWallet({ id: wallet.id, name: name.trim(), type, initial_balance: bal, color, icon });
       else await createWallet({ name: name.trim(), type, initial_balance: bal, color, icon });
       onSaved();
     } catch (e: any) {
       Alert.alert('Lỗi', e?.message ?? String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -86,7 +95,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
             <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '700' }}>Hủy</Text>
           </TouchableOpacity>
           <Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>{wallet ? 'Sửa ví' : 'Ví mới'}</Text>
-          <TouchableOpacity onPress={save} style={{ backgroundColor: theme.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 14 }}>
+          <TouchableOpacity onPress={save} disabled={saving} style={{ backgroundColor: theme.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 14, opacity: saving ? 0.6 : 1 }}>
             <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>Lưu</Text>
           </TouchableOpacity>
         </View>
@@ -123,7 +132,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
             </TouchableOpacity>
             <TextInput
               value={balanceText ? formatVND(parseAmountInput(balanceText)).replace(' ₫', '') : ''}
-              onChangeText={setBalanceText}
+              onChangeText={(text) => setBalanceText(text.replace(/[^0-9]/g, ''))}
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.textSecondary}

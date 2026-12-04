@@ -44,3 +44,4 @@ Docs: https://docs.expo.dev/eas/index.md
 
 - Only commit and push to `origin main` when the user explicitly requests it (do NOT auto-push after edits without being asked).
 - When the user asks to push/upload to GitHub, stage, commit, and push directly to `origin main` without asking for confirmation again (stage only project/app files; never commit local tooling folders like `.agent/`, `.agents/`, `graphify-out/`, or `skills-lock.json`).
+- To keep Antigravity's "Always allow" working across commits without re-prompting on every new commit message, write the commit message to `.git/COMMIT_MSG` via `write_file` and run the quote-free command `git commit -F .git/COMMIT_MSG` instead of `git commit -m "..."`.

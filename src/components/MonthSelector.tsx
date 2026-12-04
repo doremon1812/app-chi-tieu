@@ -67,6 +67,8 @@ export default function MonthSelector({ month, onChange }: { month: string; onCh
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: theme.primarySoft,
+          borderWidth: 1,
+          borderColor: theme.primary + '24',
           paddingHorizontal: 16,
           paddingVertical: 5,
           borderRadius: 14,
