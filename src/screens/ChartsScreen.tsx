@@ -3,6 +3,7 @@ import {
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -12,19 +13,21 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../context/AppContext';
-import { CategoryStat, DailyStat, MonthComparisonStat, MonthlySummary, TransactionType } from '../types';
+import { CategoryStat, MonthComparisonStat, MonthlySummary, TransactionType, TransactionWithDetails } from '../types';
 import { getTypeColor, ThemeColors } from '../constants/theme';
 import { TYPE_LABEL } from '../constants/defaults';
 import {
   getCategoryBreakdown,
   getDailyComparison,
-  getDailySpending,
   getMonthlySummary,
+  getTransactions,
   getWeeklyComparison,
   getYearlyComparison,
 } from '../db/database';
 import { formatVND, getMonthKey, shiftMonthKey } from '../utils/format';
+import { duplicateTransaction, removeTransaction } from '../utils/txActions';
 import MonthSelector from '../components/MonthSelector';
+import SpendingCalendar from '../components/SpendingCalendar';
 import DonutChart from '../components/DonutChart';
 import BarChart from '../components/BarChart';
 
@@ -48,11 +51,13 @@ interface ChartMonthData {
   weekly: { label: string; income: number; expense: number }[];
   yearly: MonthComparisonStat[];
   breakdown: CategoryStat[];
-  daily: DailyStat[];
+  transactions: TransactionWithDetails[];
 }
 
 const ChartMonthPage = memo(function ChartMonthPage({
+  monthKey,
   width,
+  webHeight,
   data,
   type,
   onChangeType,
@@ -61,8 +66,15 @@ const ChartMonthPage = memo(function ChartMonthPage({
   theme,
   isActive,
   scrollToTopTrigger,
+  onPressTx,
+  onDuplicateTx,
+  onDeleteTx,
+  onSwipeStart,
+  onSwipeEnd,
 }: {
+  monthKey: string;
   width: number;
+  webHeight?: number;
   data: ChartMonthData | undefined;
   type: TransactionType;
   onChangeType: (t: TransactionType) => void;
@@ -71,6 +83,11 @@ const ChartMonthPage = memo(function ChartMonthPage({
   theme: ThemeColors;
   isActive: boolean;
   scrollToTopTrigger: number;
+  onPressTx: (tx: TransactionWithDetails) => void;
+  onDuplicateTx: (tx: TransactionWithDetails) => void;
+  onDeleteTx: (tx: TransactionWithDetails) => void;
+  onSwipeStart: () => void;
+  onSwipeEnd: () => void;
 }) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -81,10 +98,10 @@ const ChartMonthPage = memo(function ChartMonthPage({
   const typeColor = getTypeColor(theme);
   const summary = data?.summary ?? null;
   const breakdown = data?.breakdown ?? [];
-  const daily = data?.daily ?? [];
   const dailyCmp = data?.dailyCmp ?? [];
   const weekly = data?.weekly ?? [];
   const yearly = data?.yearly ?? [];
+  const transactions = data?.transactions ?? [];
 
   const card = {
     backgroundColor: theme.card,
@@ -110,9 +127,17 @@ const ChartMonthPage = memo(function ChartMonthPage({
       : 'Thu – Chi theo tháng';
 
   return (
-    <View style={{ width, flex: 1 }}>
+    <View
+      style={{
+        width,
+        flex: 1,
+        minHeight: 0,
+        ...(webHeight ? { height: webHeight, maxHeight: webHeight, overflow: 'hidden' } : null),
+      }}
+    >
       <ScrollView
         ref={scrollRef}
+        style={{ flex: 1, minHeight: 0, ...(webHeight ? { height: webHeight } : null) }}
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 120 }}
@@ -127,6 +152,18 @@ const ChartMonthPage = memo(function ChartMonthPage({
             <Row label="Phí chuyển tiền" value={formatVND(summary?.transferFees ?? 0)} color={theme.warning} labelColor={theme.textSecondary} />
           )}
         </View>
+
+        <SpendingCalendar
+          monthKey={monthKey}
+          dailyCmp={dailyCmp}
+          transactions={transactions}
+          theme={theme}
+          onPressTx={onPressTx}
+          onDuplicateTx={onDuplicateTx}
+          onDeleteTx={onDeleteTx}
+          onSwipeStart={onSwipeStart}
+          onSwipeEnd={onSwipeEnd}
+        />
 
         <View
           style={{
@@ -209,29 +246,22 @@ const ChartMonthPage = memo(function ChartMonthPage({
             legend={['Thu', 'Chi']}
           />
         </View>
-
-        <View style={card}>
-          <Text style={title}>{TYPE_LABEL[type]} theo ngày</Text>
-          <BarChart
-            groups={daily.map((d) => ({ label: String(d.day), values: [d.total] }))}
-            seriesColors={[typeColor[type]]}
-            showEvery={5}
-          />
-        </View>
       </ScrollView>
     </View>
   );
 });
 
 export default function ChartsScreen() {
-  const { refreshKey, theme, chartPeriodMode: periodMode, setChartPeriodMode: setPeriodMode } = useApp();
+  const { refreshKey, refreshAll, openTxModal, theme, chartPeriodMode: periodMode, setChartPeriodMode: setPeriodMode } = useApp();
   const navigation = useNavigation<any>();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const webPageHeight = Platform.OS === 'web' ? Math.max(300, height - 68) : undefined;
 
   const anchorMonth = useRef(getMonthKey(new Date())).current;
   const months = useMemo(() => buildMonthWindow(anchorMonth), [anchorMonth]);
   const [chartMonth, setChartMonth] = useState(anchorMonth);
   const [type, setType] = useState<TransactionType>('expense');
+  const [swipeActive, setSwipeActive] = useState(false);
 
   const pagerRef = useRef<FlatList<string>>(null);
   const activeIndexRef = useRef(PAST_MONTHS);
@@ -273,15 +303,15 @@ export default function ChartsScreen() {
 
   const loadMonth = useCallback(async (mk: string, txType: TransactionType): Promise<ChartMonthData> => {
     const year = mk.slice(0, 4);
-    const [summary, dailyCmp, weekly, yearly, breakdown, daily] = await Promise.all([
+    const [summary, dailyCmp, weekly, yearly, breakdown, transactions] = await Promise.all([
       getMonthlySummary(mk),
       getDailyComparison(mk),
       getWeeklyComparison(mk),
       getYearlyComparison(year),
       getCategoryBreakdown(mk, txType),
-      getDailySpending(mk, txType),
+      getTransactions({ monthKey: mk }),
     ]);
-    return { summary, dailyCmp, weekly, yearly, breakdown, daily };
+    return { summary, dailyCmp, weekly, yearly, breakdown, transactions };
   }, []);
 
   useEffect(() => {
@@ -343,8 +373,34 @@ export default function ChartsScreen() {
     [width],
   );
 
+  const handlePressTx = useCallback(
+    (tx: TransactionWithDetails) => {
+      openTxModal({ editing: tx });
+    },
+    [openTxModal],
+  );
+
+  const handleDuplicateTx = useCallback(
+    async (tx: TransactionWithDetails) => {
+      await duplicateTransaction(tx);
+      await refreshAll();
+    },
+    [refreshAll],
+  );
+
+  const handleDeleteTx = useCallback(
+    async (tx: TransactionWithDetails) => {
+      await removeTransaction(tx);
+      await refreshAll();
+    },
+    [refreshAll],
+  );
+
+  const handleSwipeStart = useCallback(() => setSwipeActive(true), []);
+  const handleSwipeEnd = useCallback(() => setSwipeActive(false), []);
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, minHeight: 0, backgroundColor: theme.bg }} edges={['top']}>
       <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
         <MonthSelector month={chartMonth} onChange={setChartMonth} />
       </View>
@@ -355,6 +411,7 @@ export default function ChartsScreen() {
         keyExtractor={(m) => m}
         horizontal
         pagingEnabled
+        scrollEnabled={!swipeActive}
         bounces
         showsHorizontalScrollIndicator={false}
         initialScrollIndex={PAST_MONTHS}
@@ -366,10 +423,13 @@ export default function ChartsScreen() {
         onScroll={handleScroll}
         onScrollBeginDrag={handleScrollBeginDrag}
         onMomentumScrollEnd={handleMomentumEnd}
-        style={{ flex: 1 }}
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={{ height: '100%' }}
         renderItem={({ item: monthKey }) => (
           <ChartMonthPage
+            monthKey={monthKey}
             width={width}
+            webHeight={webPageHeight}
             data={cache[`${monthKey}-${type}`]}
             type={type}
             onChangeType={setType}
@@ -378,6 +438,11 @@ export default function ChartsScreen() {
             theme={theme}
             isActive={monthKey === chartMonth}
             scrollToTopTrigger={monthKey === chartMonth ? scrollToTopTrigger : 0}
+            onPressTx={handlePressTx}
+            onDuplicateTx={handleDuplicateTx}
+            onDeleteTx={handleDeleteTx}
+            onSwipeStart={handleSwipeStart}
+            onSwipeEnd={handleSwipeEnd}
           />
         )}
       />

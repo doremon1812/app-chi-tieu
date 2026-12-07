@@ -7,6 +7,7 @@ import { colorPalette } from '../constants/theme';
 import { WALLET_TYPE_ICON, WALLET_TYPE_LABEL } from '../constants/defaults';
 import { createWallet, deleteWallet, updateWallet } from '../db/database';
 import { formatVND, parseAmountInput } from '../utils/format';
+import KeyboardDoneButton from './KeyboardDoneButton';
 
 interface Props {
   visible: boolean;
@@ -89,7 +90,11 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 0}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 }}>
           <TouchableOpacity onPress={onClose} style={{ backgroundColor: theme.cardSoft, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 14 }}>
             <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '700' }}>Hủy</Text>
@@ -99,7 +104,12 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
             <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>Lưu</Text>
           </TouchableOpacity>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 0 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 96 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
+        >
           <Text style={label}>TÊN VÍ</Text>
           <TextInput value={name} onChangeText={setName} placeholder="VD: Vietcombank" placeholderTextColor={theme.textSecondary} style={input} />
 
@@ -136,7 +146,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.textSecondary}
-              style={[input, { flex: 1 }]}
+              style={[input, { flex: 1, minWidth: 0 }]}
             />
           </View>
 
@@ -175,6 +185,7 @@ export default function WalletModal({ visible, wallet, onClose, onSaved }: Props
           )}
           <View style={{ height: 40 }} />
         </ScrollView>
+        <KeyboardDoneButton />
       </KeyboardAvoidingView>
     </Modal>
   );

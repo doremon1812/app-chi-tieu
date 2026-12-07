@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Text,
   TextInput,
   TouchableOpacity,
@@ -142,6 +145,7 @@ export default function DateTimePickerOverlay({
 
   useEffect(() => {
     if (!visible) return;
+    Keyboard.dismiss();
     const validDate = isValidISODate(date) ? date : getTodayISO();
     const [y, m] = validDate.split('-').map(Number);
     setStep(initialStep);
@@ -208,7 +212,8 @@ export default function DateTimePickerOverlay({
   };
 
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={{
         position: 'absolute',
         top: 0,
@@ -526,6 +531,6 @@ export default function DateTimePickerOverlay({
           </>
         )}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

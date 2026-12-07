@@ -19,6 +19,7 @@ import { Category, TransactionType } from '../types';
 import { getTypeColor } from '../constants/theme';
 import { TYPE_LABEL } from '../constants/defaults';
 import { createCategory, deleteCategory, updateCategoriesOrder, updateCategory } from '../db/database';
+import KeyboardDoneButton from './KeyboardDoneButton';
 import { impactLight, selection } from '../utils/haptics';
 
 const TYPES: TransactionType[] = ['expense', 'income', 'transfer'];
@@ -498,8 +499,10 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
               </View>
 
               <ScrollView
-                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="interactive"
+                automaticallyAdjustKeyboardInsets
                 showsVerticalScrollIndicator={false}
               >
                 {/* Segmented chọn loại: Chi tiêu / Thu nhập / Phân loại CT */}
@@ -779,17 +782,15 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
                               elevation: isDraggingThis ? 6 : 0,
                               backgroundColor: isDraggingThis ? theme.cardSoft : theme.card,
                               borderRadius: isDraggingThis ? 14 : 0,
-                              borderWidth: isDraggingThis ? 1 : 0,
+                              borderWidth: 1,
                               borderColor: isDraggingThis ? theme.primary + '55' : 'transparent',
-                              paddingHorizontal: isDraggingThis ? 6 : 0,
-                              marginHorizontal: isDraggingThis ? -6 : 0,
                               shadowColor: '#000',
                               shadowOpacity: isDraggingThis ? 0.14 : 0,
                               shadowRadius: isDraggingThis ? 8 : 0,
                               shadowOffset: { width: 0, height: isDraggingThis ? 4 : 0 },
                               transform: isDraggingThis
                                 ? [{ translateY: dragY }, { scale: dragScale }]
-                                : undefined,
+                                : [{ translateY: 0 }, { scale: 1 }],
                             }}
                           >
                             {idx > 0 && !isDraggingThis && (
@@ -901,6 +902,7 @@ export default function CategoriesModal({ visible, onClose }: { visible: boolean
             </>
           )}
         </KeyboardAvoidingView>
+        <KeyboardDoneButton accentColor={accent} />
       </View>
     </Modal>
   );

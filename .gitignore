@@ -39,3 +39,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# local web preview & tooling (never push to GitHub / iOS build)
+metro.config.js
+scripts/start-web-local.ps1
+.agent/
+.agents/
+graphify-out/
+skills-lock.json

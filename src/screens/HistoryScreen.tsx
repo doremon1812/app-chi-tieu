@@ -3,6 +3,7 @@ import {
   FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Text,
   View,
   useWindowDimensions,
@@ -14,6 +15,7 @@ import { TransactionWithDetails } from '../types';
 import { ThemeColors } from '../constants/theme';
 import { getTransactions } from '../db/database';
 import { formatDateSectionHeader, getMonthKey, shiftMonthKey } from '../utils/format';
+import { duplicateTransaction, removeTransaction } from '../utils/txActions';
 import MonthSelector from '../components/MonthSelector';
 import TransactionItem from '../components/TransactionItem';
 
@@ -35,16 +37,26 @@ function buildMonthWindow(anchorMonth: string): string[] {
 
 const MonthHistoryPage = memo(function MonthHistoryPage({
   width,
+  webHeight,
   txs,
   theme,
   onPressTx,
+  onDuplicate,
+  onDelete,
+  onSwipeStart,
+  onSwipeEnd,
   isActive,
   scrollToTopTrigger,
 }: {
   width: number;
+  webHeight?: number;
   txs: TransactionWithDetails[] | undefined;
   theme: ThemeColors;
   onPressTx: (tx: TransactionWithDetails) => void;
+  onDuplicate: (tx: TransactionWithDetails) => void;
+  onDelete: (tx: TransactionWithDetails) => void;
+  onSwipeStart: () => void;
+  onSwipeEnd: () => void;
   isActive: boolean;
   scrollToTopTrigger: number;
 }) {
@@ -62,7 +74,14 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
   }, [txs]);
 
   return (
-    <View style={{ width, flex: 1 }}>
+    <View
+      style={{
+        width,
+        flex: 1,
+        minHeight: 0,
+        ...(webHeight ? { height: webHeight, maxHeight: webHeight, overflow: 'hidden' } : null),
+      }}
+    >
       <FlatList
         ref={listRef}
         data={dayGroups}
@@ -141,7 +160,14 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
                         }}
                       />
                     )}
-                    <TransactionItem tx={tx} onPress={() => onPressTx(tx)} />
+                    <TransactionItem
+                      tx={tx}
+                      onPress={() => onPressTx(tx)}
+                      onDuplicate={onDuplicate}
+                      onDelete={onDelete}
+                      onSwipeStart={onSwipeStart}
+                      onSwipeEnd={onSwipeEnd}
+                    />
                   </View>
                 ))}
               </View>
@@ -154,11 +180,12 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
 });
 
 export default function HistoryScreen() {
-  const { selectedMonth, setSelectedMonth, refreshKey, theme, openTxModal } = useApp();
+  const { selectedMonth, setSelectedMonth, refreshKey, refreshAll, theme, openTxModal } = useApp();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const jumpToLatestAt: number | undefined = route.params?.jumpToLatestAt;
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const webPageHeight = Platform.OS === 'web' ? Math.max(300, height - 68) : undefined;
 
   const anchorMonth = useRef(getMonthKey(new Date())).current;
   const months = useMemo(() => buildMonthWindow(anchorMonth), [anchorMonth]);
@@ -173,6 +200,7 @@ export default function HistoryScreen() {
   const lastJumpRef = useRef<number | null>(null);
   const lastResetAtRef = useRef(0);
   const [scrollToTopTrigger, setScrollToTopTrigger] = useState(0);
+  const [swipeActive, setSwipeActive] = useState(false);
   const [txsByMonth, setTxsByMonth] = useState<Record<string, TransactionWithDetails[]>>({});
 
   const resetToLatest = useCallback(() => {
@@ -283,13 +311,32 @@ export default function HistoryScreen() {
     [openTxModal],
   );
 
+  const handleDuplicate = useCallback(
+    async (tx: TransactionWithDetails) => {
+      await duplicateTransaction(tx);
+      await refreshAll();
+    },
+    [refreshAll],
+  );
+
+  const handleDelete = useCallback(
+    async (tx: TransactionWithDetails) => {
+      await removeTransaction(tx);
+      await refreshAll();
+    },
+    [refreshAll],
+  );
+
+  const handleSwipeStart = useCallback(() => setSwipeActive(true), []);
+  const handleSwipeEnd = useCallback(() => setSwipeActive(false), []);
+
   const getItemLayout = useCallback(
     (_: unknown, index: number) => ({ length: width, offset: width * index, index }),
     [width],
   );
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, minHeight: 0, backgroundColor: theme.bg }} edges={['top']}>
       <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
         <MonthSelector month={selectedMonth} onChange={setSelectedMonth} />
       </View>
@@ -300,6 +347,7 @@ export default function HistoryScreen() {
         keyExtractor={(m) => m}
         horizontal
         pagingEnabled
+        scrollEnabled={!swipeActive}
         bounces
         showsHorizontalScrollIndicator={false}
         initialScrollIndex={initialIndex}
@@ -311,13 +359,19 @@ export default function HistoryScreen() {
         onScroll={handleScroll}
         onScrollBeginDrag={handleScrollBeginDrag}
         onMomentumScrollEnd={handleMomentumEnd}
-        style={{ flex: 1 }}
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={{ height: '100%' }}
         renderItem={({ item: monthKey }) => (
           <MonthHistoryPage
             width={width}
+            webHeight={webPageHeight}
             txs={txsByMonth[monthKey]}
             theme={theme}
             onPressTx={handlePressTx}
+            onDuplicate={handleDuplicate}
+            onDelete={handleDelete}
+            onSwipeStart={handleSwipeStart}
+            onSwipeEnd={handleSwipeEnd}
             isActive={monthKey === selectedMonth}
             scrollToTopTrigger={monthKey === selectedMonth ? scrollToTopTrigger : 0}
           />

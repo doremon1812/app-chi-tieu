@@ -15,6 +15,7 @@ import { parseNotificationText, scanReceiptImageBase64 } from '../utils/txParser
 import { notificationSuccess, selection } from '../utils/haptics';
 import { createTransaction, deleteTransaction, updateTransaction } from '../db/database';
 import DateTimePickerOverlay from './DateTimePickerOverlay';
+import KeyboardDoneButton from './KeyboardDoneButton';
 
 const TYPES: TransactionType[] = ['expense', 'income', 'transfer'];
 const QUICK = [1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000];
@@ -36,20 +37,9 @@ export default function TransactionModal() {
   const [showPaste, setShowPaste] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pickerStep, setPickerStep] = useState<'date' | 'time' | null>(null);
-  const [kbHeight, setKbHeight] = useState(0);
   const [scanning, setScanning] = useState(false);
   const amountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-
-  useEffect(() => {
-    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const s1 = Keyboard.addListener(showEv, (e) => setKbHeight(e.endCoordinates.height));
-    const s2 = Keyboard.addListener(hideEv, () => setKbHeight(0));
-    return () => {
-      s1.remove();
-      s2.remove();
-    };
-  }, []);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     if (!visible || editing || prefill) return;
@@ -276,7 +266,11 @@ export default function TransactionModal() {
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeTxModal}>
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 0}
+      >
         <View
           style={{
             flexDirection: 'row',
@@ -331,7 +325,13 @@ export default function TransactionModal() {
           )}
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 0 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={{ padding: 16, paddingTop: 0 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
+        >
           {!editing && (
             <View style={{ marginBottom: 12 }}>
               <TouchableOpacity
@@ -415,7 +415,17 @@ export default function TransactionModal() {
               keyboardType="number-pad"
               placeholder="0"
               placeholderTextColor={theme.textSecondary}
-              style={{ flex: 1, fontSize: 28, fontWeight: '800', color: accent, paddingVertical: 4, fontVariant: ['tabular-nums'] }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                width: '100%',
+                fontSize: 28,
+                fontWeight: '800',
+                color: accent,
+                paddingVertical: 4,
+                fontVariant: ['tabular-nums'],
+                ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null),
+              }}
             />
             {amount > 0 && (
               <TouchableOpacity
@@ -518,7 +528,10 @@ export default function TransactionModal() {
           </View>
 
           <TouchableOpacity
-            onPress={() => setPickerStep('date')}
+            onPress={() => {
+              Keyboard.dismiss();
+              setPickerStep('date');
+            }}
             activeOpacity={0.7}
             style={{
               flexDirection: 'row',
@@ -546,7 +559,14 @@ export default function TransactionModal() {
           </TouchableOpacity>
 
           <Text style={label}>GHI CHÚ</Text>
-          <TextInput value={note} onChangeText={setNote} placeholder="Ghi chú (tuỳ chọn)" placeholderTextColor={theme.textSecondary} style={input} />
+          <TextInput
+            value={note}
+            onChangeText={setNote}
+            onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 140)}
+            placeholder="Ghi chú (tuỳ chọn)"
+            placeholderTextColor={theme.textSecondary}
+            style={input}
+          />
 
           <TouchableOpacity onPress={save} style={{ backgroundColor: accent, borderRadius: 18, padding: 15, alignItems: 'center', marginTop: 24 }}>
             <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{editing ? 'Cập nhật' : 'Lưu giao dịch'}</Text>
@@ -556,7 +576,7 @@ export default function TransactionModal() {
               <Text style={{ color: theme.expense, fontWeight: '700' }}>Xóa giao dịch</Text>
             </TouchableOpacity>
           )}
-          <View style={{ height: 40 }} />
+          <View style={{ height: 96 }} />
         </ScrollView>
         <DateTimePickerOverlay
           visible={pickerStep !== null}
@@ -564,44 +584,18 @@ export default function TransactionModal() {
           date={date}
           time={time || getNowTimeHHMM()}
           accent={accent}
-          onCancel={() => setPickerStep(null)}
+          onCancel={() => {
+            Keyboard.dismiss();
+            setPickerStep(null);
+          }}
           onConfirm={(nextDate, nextTime) => {
+            Keyboard.dismiss();
             setDate(nextDate);
             setTime(nextTime);
             setPickerStep(null);
           }}
         />
-        {kbHeight > 0 && pickerStep === null && (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: 'absolute',
-              right: 16,
-              bottom: kbHeight + 12,
-              zIndex: 20,
-            }}
-          >
-            <TouchableOpacity
-              onPress={() => Keyboard.dismiss()}
-              activeOpacity={0.8}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                backgroundColor: accent,
-                alignItems: 'center',
-                justifyContent: 'center',
-                shadowColor: accent,
-                shadowOpacity: 0.28,
-                shadowRadius: 6,
-                shadowOffset: { width: 0, height: 3 },
-                elevation: 6,
-              }}
-            >
-              <Ionicons name="checkmark" size={26} color="#fff" />
-            </TouchableOpacity>
-          </View>
-        )}
+        <KeyboardDoneButton accentColor={accent} />
       </KeyboardAvoidingView>
     </Modal>
   );

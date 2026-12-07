@@ -4,7 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { getLastBackupTime, resetAllData, seedDemoTransactions } from '../db/database';
+import { getLastBackupTime } from '../db/database';
 import { exportBackupToShareSheet, importBackupFromPicker } from '../db/backup';
 import WalletsScreen from './WalletsScreen';
 import CategoriesModal from '../components/CategoriesModal';
@@ -49,16 +49,6 @@ export default function SettingsScreen() {
     };
   }, [navigation]);
 
-  const card = {
-    backgroundColor: theme.card,
-    borderRadius: 22,
-    padding: 16,
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: theme.border,
-  };
-  const h = { fontWeight: '800' as const, fontSize: 16, color: theme.text, marginBottom: 8 };
-
   const loadBackupTime = () => getLastBackupTime().then(setLastBackup);
   useEffect(() => { loadBackupTime(); }, []);
 
@@ -81,14 +71,6 @@ export default function SettingsScreen() {
       },
     ]);
   };
-
-  const demo = () => run(async () => { await seedDemoTransactions(); await refreshAll(); Alert.alert('Xong', 'Đã thêm dữ liệu mẫu.'); });
-
-  const reset = () =>
-    Alert.alert('Xóa toàn bộ dữ liệu', 'Hành động này không thể hoàn tác. Hãy sao lưu trước!', [
-      { text: 'Hủy', style: 'cancel' },
-      { text: 'Xóa hết', style: 'destructive', onPress: () => run(async () => { await resetAllData(); await refreshAll(); }) },
-    ]);
 
   const Divider = () => <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 58 }} />;
 
@@ -220,13 +202,6 @@ export default function SettingsScreen() {
           </TouchableOpacity>
           <Divider />
           <MenuRow icon="cloud-outline" label="Sao lưu & Khôi phục" onPress={() => setBackupOpen(true)} />
-        </View>
-
-        <View style={card}>
-          <Text style={h}>Dữ liệu</Text>
-          <Btn icon="flask" text="Thêm dữ liệu mẫu" color={theme.warning} onPress={demo} />
-          <Btn icon="trash" text="Xóa toàn bộ dữ liệu" color={theme.expense} onPress={reset} />
-          {busy && <ActivityIndicator style={{ marginTop: 10 }} color={theme.primary} />}
         </View>
       </ScrollView>
 

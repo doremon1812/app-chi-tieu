@@ -1,5 +1,5 @@
 import React from 'react';
-import { Easing, View, useWindowDimensions } from 'react-native';
+import { Easing, Platform, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/context/AppContext';
 import TransactionModal from './src/components/TransactionModal';
 import AccountModal from './src/components/AccountModal';
+import KeyboardDoneButton from './src/components/KeyboardDoneButton';
 import CuteTabBar from './src/components/CuteTabBar';
 import HomeScreen from './src/screens/HomeScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
@@ -21,7 +22,13 @@ function AppShell() {
   const baseNavTheme = themeMode === 'dark' ? DarkTheme : DefaultTheme;
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: theme.bg,
+        ...(Platform.OS === 'web' ? { height: '100vh' as any, maxHeight: '100vh' as any, overflow: 'hidden' } : null),
+      }}
+    >
       <NavigationContainer
         theme={{
           ...baseNavTheme,
@@ -68,6 +75,7 @@ function AppShell() {
       </NavigationContainer>
       <TransactionModal />
       <AccountModal />
+      <KeyboardDoneButton />
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
     </View>
   );

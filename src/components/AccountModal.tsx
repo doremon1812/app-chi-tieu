@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import KeyboardDoneButton from './KeyboardDoneButton';
 
 const AVATAR_FILENAME = 'user-avatar.jpg';
 
@@ -189,7 +190,12 @@ export default function AccountModal() {
             <Text style={{ fontSize: 20, fontWeight: '800', color: theme.text }}>Tài khoản</Text>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
+          >
             {/* Avatar + Tên inline */}
             <View
               style={{
@@ -295,6 +301,7 @@ export default function AccountModal() {
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
+        <KeyboardDoneButton />
 
         {/* Bottom Banner 3 chức năng khi bấm vào Avatar */}
         {avatarMenuOpen && (

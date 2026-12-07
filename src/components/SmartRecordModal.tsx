@@ -37,7 +37,7 @@ export default function SmartRecordModal({ visible, onClose }: { visible: boolea
   const { width: screenWidth } = useWindowDimensions();
   const [page, setPage] = useState<PageType>('main');
 
-  const resolvedGuide = Image.resolveAssetSource(GUIDE_IMAGE);
+  const resolvedGuide = typeof Image.resolveAssetSource === 'function' ? Image.resolveAssetSource(GUIDE_IMAGE) : null;
   const guideRatio = resolvedGuide?.width && resolvedGuide?.height
     ? resolvedGuide.height / resolvedGuide.width
     : 1.3;
