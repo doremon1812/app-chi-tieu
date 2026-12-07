@@ -14,6 +14,7 @@ export interface ParsedTx {
 const INCOME_KEYWORDS = [
   'nhận tiền', 'nhận được', 'vừa nhận', 'tiền vào', 'cộng tiền', 'được cộng',
   'hoàn tiền', 'lương', 'thưởng', 'nạp tiền thành công', 'chuyển đến bạn',
+  'về túi thần tài', 'về ví momo', 'về ví của bạn',
   'credited', 'received', 'refund',
 ];
 
@@ -105,10 +106,11 @@ function isIgnoredNumberContext(
   if (afterInLine && IGNORE_AFTER_IN_LINE_RE.test(afterInLine)) return true;
 
   if (line) {
-    // Bank notifications often put "SD TK 001100... -150,000VND" on one line;
-    // only treat whole-line balance/account matches as promo/widget when not a bank notification line with a signed amount.
+    // Bank notifications ("SD TK 001100... -150,000VND") and MoMo notifications
+    // ("Số tiền: 1.000 đ về Túi Thần Tài") are real transaction lines, not promo banners.
     const hasBankAcctPrefix = /(?:^|[^a-zA-ZÀ-ỹ])(sd\s*tk|tk|stk|tài khoản|tai khoan)(?=$|[^a-zA-ZÀ-ỹ])\s*\d/i.test(beforeInLine);
-    if (!hasBankAcctPrefix && IGNORE_PROMO_OR_WIDGET_LINE_RE.test(line)) {
+    const hasExplicitTxLabel = TX_AMOUNT_LABEL_RE.test(beforeInLine) || TX_TOTAL_LABEL_RE.test(beforeInLine);
+    if (!hasBankAcctPrefix && !hasExplicitTxLabel && IGNORE_PROMO_OR_WIDGET_LINE_RE.test(line)) {
       return true;
     }
   }
@@ -349,29 +351,74 @@ function isBoilerplateLine(line: string): boolean {
   if (line.length < 3) return true;
   if (/^\d{1,2}:\d{2}$/.test(line)) return true; // đồng hồ trên status bar: 15:46
   if (/^\d{1,3}%?$/.test(line)) return true; // % pin: 85, 84%
-  if (/^[+-]?\s*[\d., ]+\s*(đ|₫|vnd|vnđ)?$/i.test(line)) return true;
-  if (/^(số dư|sd)\b/i.test(line)) return true;
-  if (/^(giao dịch thành công|chuyển tiền thành công|thanh toán thành công|biến động số dư|thông báo|chia sẻ|ảnh|momo|từ|tới|đến|chuyển thêm|trò chuyện|quản lý chi tiêu)$/i.test(line)) {
+  if (/^(mobifone|viettel|vinaphone|vietnamobile|itelecom|wintel|lte|4g|5g|wifi)$/i.test(line)) return true;
+  if (/^[+\-−–—]?\s*[\d., ]+\s*(đ|₫|vnd|vnđ)?$/i.test(line)) return true;
+  if (/^(số dư|so du|sd|số tiền|so tien|tài khoản thanh toán|tai khoan thanh toan|mã giao dịch|ma giao dich|mã gd|ma gd|thời gian|thoi gian|nguồn tiền|nguon tien|phí giao dịch|phi giao dich|miễn phí|mien phi)\b/i.test(line)) return true;
+  if (/^(giao dịch thành công|chuyển tiền thành công|chuyển khoản thành công|thanh toán thành công|nhận tiền thành công|nạp tiền thành công|chi tiết giao dịch|biên lai giao dịch|biến động số dư|thông báo|thông báo vcb|thông báo bidv|chia sẻ|chia sẻ biên lai|ảnh|momo|từ|tới|đến|người nhận|tên người nhận|người gửi|chuyển thêm|trò chuyện|quản lý chi tiêu|hoàn tất|về trang chủ|lưu ảnh|chụp màn hình)$/i.test(line)) {
     return true;
   }
-  if (/^\d{1,2}:\d{2}\s*-\s*\d{1,2}\/\d{1,2}/.test(line)) return true; // "15:30 - 30/11/2026 ..."
+  if (/^\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}\/\d{1,2}/.test(line)) return true; // "15:30 - 30/11/2026 ..."
+  if (IGNORE_PROMO_OR_WIDGET_LINE_RE.test(line)) return true;
   return false;
 }
 
+function cleanNoteText(s: string): string {
+  return s
+    .replace(/\s*\.?\s*vào\s*chat\s*để\s*phản\s*hồi\s*nhanh\s*nhé\.?/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 70);
+}
+
 function extractNote(rawText: string): string {
-  // Bắt kiểu biên lai MoMo: "Tới\nNguyễn Thị Huỳnh Giao"
-  const toLine = rawText.match(/(?:^|\n)\s*(?:tới|đến)\s*\n\s*([^\n\r]{2,60})/i);
+  const normalized = rawText.replace(/\r\n?/g, '\n');
+
+  // 1. Nhãn nội dung / lời nhắn cùng dòng (VD: "Nội dung giao dịch: ...", "Lời nhắn: ăn cơm")
+  const explicitSameLine = normalized.match(
+    /(?:nội dung giao dịch|noi dung giao dich|nội dung chuyển tiền|noi dung chuyen tien|nội dung|noi dung|lời nhắn|loi nhan|ghi chú|ghi chu|\bnd\b)\s*[:.]\s*([^\n]{2,70})/i,
+  );
+  if (explicitSameLine && explicitSameLine[1]) {
+    const cleaned = cleanNoteText(explicitSameLine[1]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
+  }
+
+  // 2. Nhãn lời nhắn / nội dung ở dòng trên, giá trị ở dòng kế tiếp (biên lai MoMo)
+  const explicitNextLine = normalized.match(
+    /(?:^|\n)\s*(?:lời nhắn|loi nhan|nội dung giao dịch|noi dung giao dich|nội dung|noi dung|ghi chú|ghi chu)\s*:?\s*\n\s*([^\n]{2,70})/i,
+  );
+  if (explicitNextLine && explicitNextLine[1]) {
+    const cleaned = cleanNoteText(explicitNextLine[1]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
+  }
+
+  // 3. Thông báo MoMo: "Nhận tiền từ Nguyễn Thị Huỳnh Giao" / "Chuyển tiền đến ..." / "Thanh toán cho/tại ..."
+  const momoAction = normalized.match(
+    /(?:nhận tiền từ|nhan tien tu|chuyển tiền (?:đến|tới|cho)|chuyen tien (?:den|toi|cho)|thanh toán (?:cho|tại)|thanh toan (?:cho|tai))\s+([^\n.,]{2,60})/i,
+  );
+  if (momoAction && momoAction[0]) {
+    const cleaned = cleanNoteText(momoAction[0]);
+    if (cleaned) return cleaned;
+  }
+
+  // 4. Kiểu biên lai MoMo: "Tới\nNguyễn Thị Huỳnh Giao" hoặc "Người nhận\n..."
+  const toLine = normalized.match(/(?:^|\n)\s*(?:tới|đến|người nhận|tên người nhận|người gửi|từ)\s*:?\s*\n\s*([^\n]{2,60})/i);
   if (toLine && toLine[1]) {
-    return `Tới ${toLine[1].trim()}`.slice(0, 70);
+    const cleaned = cleanNoteText(toLine[1]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return `Tới ${cleaned}`.slice(0, 70);
   }
-  const explicit = rawText.match(/(?:nội dung giao dịch|noi dung giao dich|nội dung|noi dung|lời nhắn|loi nhan|\bnd\b|tại|tai|đến|den|từ|tu)\s*[:.]\s*([^\n\r]{2,70})/i);
-  if (explicit && explicit[1]) {
-    return explicit[1].trim().replace(/\s+/g, ' ').slice(0, 70);
+
+  // 5. Fallback các nhãn tại/đến/từ cùng dòng có dấu ':'
+  const placeMatch = normalized.match(/(?:tại|tai|đến|den|từ|tu)\s*[:.]\s*([^\n]{2,70})/i);
+  if (placeMatch && placeMatch[1]) {
+    const cleaned = cleanNoteText(placeMatch[1]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
   }
-  const lines = rawText
-    .split(/[\r\n]+/)
-    .map((l) => l.trim())
-    .filter((l) => !isBoilerplateLine(l));
+
+  // 6. Dòng có nghĩa đầu tiên (đã bỏ boilerplate & quảng cáo)
+  const lines = normalized
+    .split('\n')
+    .map((l) => cleanNoteText(l))
+    .filter((l) => l && !isBoilerplateLine(l));
   return (lines[0] ?? '').slice(0, 70);
 }
 
@@ -426,7 +473,7 @@ export function parseNotificationText(
   const nonPromoLower = clean
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .filter((l) => !IGNORE_PROMO_OR_WIDGET_LINE_RE.test(l))
+    .filter((l) => TX_AMOUNT_LABEL_RE.test(l) || !IGNORE_PROMO_OR_WIDGET_LINE_RE.test(l))
     .join('\n')
     .toLowerCase();
 
@@ -473,10 +520,13 @@ export function parseNotificationText(
 }
 
 function safeDecode(s: string): string {
+  // iOS Shortcuts URL-encodes spaces as %20 and leaves '+' literal (e.g. "+10,000 VND").
+  // Never replace '+' with space when %20 is present or when '+' precedes a digit!
+  const normalized = /%20/i.test(s) ? s : s.replace(/\+(?!\s*\d)/g, ' ');
   try {
-    return decodeURIComponent(s.replace(/\+/g, ' '));
+    return decodeURIComponent(normalized);
   } catch {
-    return s;
+    return normalized;
   }
 }
 
