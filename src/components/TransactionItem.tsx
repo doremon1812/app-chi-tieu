@@ -13,7 +13,6 @@ import { TransactionWithDetails } from '../types';
 import { useApp } from '../context/AppContext';
 import { getTypeColor } from '../constants/theme';
 import { formatVND } from '../utils/format';
-import { selection } from '../utils/haptics';
 
 export interface TransactionItemProps {
   tx: TransactionWithDetails;
@@ -26,10 +25,7 @@ export interface TransactionItemProps {
 
 const ACTION_WIDTH = 88;
 const OPEN_THRESHOLD = 44;
-const FULL_DUP_THRESHOLD = 130;
-const FULL_DUP_VELOCITY = 0.85;
-const FULL_DUP_MIN_DX = 40;
-const MAX_RIGHT_DX = 145;
+const MAX_RIGHT_DX = 110;
 const MIN_LEFT_DX = -110;
 
 interface OpenRowHandle {
@@ -117,7 +113,6 @@ const SwipeableTransactionItem = memo(function SwipeableTransactionItem({
   const translateX = useRef(new Animated.Value(0)).current;
   const openOffsetRef = useRef(0);
   const startOffsetRef = useRef(0);
-  const hapticFiredRef = useRef(false);
   const dupGuardRef = useRef(false);
   const delGuardRef = useRef(false);
   const dupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -271,22 +266,12 @@ const SwipeableTransactionItem = memo(function SwipeableTransactionItem({
         }
         translateX.stopAnimation();
         startOffsetRef.current = openOffsetRef.current;
-        hapticFiredRef.current = false;
       },
       onPanResponderMove: (_evt, gs) => {
         const minLeft = onDeleteRef.current ? MIN_LEFT_DX : 0;
         const maxRight = onDuplicateRef.current ? MAX_RIGHT_DX : 0;
         const next = clamp(startOffsetRef.current + gs.dx, minLeft, maxRight);
         translateX.setValue(next);
-
-        if (onDuplicateRef.current) {
-          if (next >= FULL_DUP_THRESHOLD && !hapticFiredRef.current) {
-            hapticFiredRef.current = true;
-            selection();
-          } else if (next < FULL_DUP_THRESHOLD - 12 && hapticFiredRef.current) {
-            hapticFiredRef.current = false;
-          }
-        }
       },
       onPanResponderRelease: (_evt, gs) => {
         swipingRef.current = false;
@@ -295,20 +280,6 @@ const SwipeableTransactionItem = memo(function SwipeableTransactionItem({
         const minLeft = onDeleteRef.current ? MIN_LEFT_DX : 0;
         const maxRight = onDuplicateRef.current ? MAX_RIGHT_DX : 0;
         const finalX = clamp(startOffsetRef.current + gs.dx, minLeft, maxRight);
-
-        if (
-          onDuplicateRef.current &&
-          (finalX >= FULL_DUP_THRESHOLD ||
-            (startOffsetRef.current >= 0 &&
-              gs.vx > FULL_DUP_VELOCITY &&
-              gs.dx > FULL_DUP_MIN_DX))
-        ) {
-          if (!hapticFiredRef.current) {
-            selection();
-          }
-          triggerDuplicate();
-          return;
-        }
 
         if (onDuplicateRef.current && finalX > OPEN_THRESHOLD) {
           animateOpen(ACTION_WIDTH);

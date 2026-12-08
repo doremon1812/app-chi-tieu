@@ -1,11 +1,20 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, G } from 'react-native-svg';
 import { CategoryStat } from '../types';
 import { useApp } from '../context/AppContext';
 import { formatVND } from '../utils/format';
 
-export default function DonutChart({ data, label }: { data: CategoryStat[]; label: string }) {
+export default function DonutChart({
+  data,
+  label,
+  onPressItem,
+}: {
+  data: CategoryStat[];
+  label: string;
+  onPressItem?: (item: CategoryStat) => void;
+}) {
   const { theme } = useApp();
   const size = 184;
   const stroke = 26;
@@ -55,12 +64,21 @@ export default function DonutChart({ data, label }: { data: CategoryStat[]; labe
       </View>
       <View style={{ marginTop: 16 }}>
         {data.map((d, i) => (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7 }}>
+          <TouchableOpacity
+            key={i}
+            activeOpacity={onPressItem ? 0.65 : 1}
+            disabled={!onPressItem}
+            onPress={() => onPressItem?.(d)}
+            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}
+          >
             <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: d.color, marginRight: 10 }} />
-            <Text style={{ flex: 1, color: theme.text, fontWeight: '600' }}>{d.name}</Text>
-            <Text style={{ color: theme.textSecondary, width: 52, textAlign: 'right', fontSize: 13, fontVariant: ['tabular-nums'] }}>{d.percent.toFixed(1)}%</Text>
-            <Text style={{ color: theme.text, fontWeight: '700', width: 118, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{formatVND(d.total)}</Text>
-          </View>
+            <Text style={{ flex: 1, color: theme.text, fontWeight: '600' }} numberOfLines={1}>{d.name}</Text>
+            <Text style={{ color: theme.textSecondary, width: 48, textAlign: 'right', fontSize: 13, fontVariant: ['tabular-nums'] }}>{d.percent.toFixed(1)}%</Text>
+            <Text style={{ color: theme.text, fontWeight: '700', width: 106, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{formatVND(d.total)}</Text>
+            {onPressItem && (
+              <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} style={{ marginLeft: 4 }} />
+            )}
+          </TouchableOpacity>
         ))}
       </View>
     </View>

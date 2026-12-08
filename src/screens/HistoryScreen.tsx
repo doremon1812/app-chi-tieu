@@ -5,16 +5,18 @@ import {
   NativeSyntheticEvent,
   Platform,
   Text,
+  TouchableOpacity,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { TransactionWithDetails } from '../types';
+import { TransactionType, TransactionWithDetails } from '../types';
 import { ThemeColors } from '../constants/theme';
 import { getTransactions } from '../db/database';
-import { formatDateSectionHeader, getMonthKey, shiftMonthKey } from '../utils/format';
+import { formatDateSectionHeader, formatVND, getMonthKey, shiftMonthKey } from '../utils/format';
 import { duplicateTransaction, removeTransaction } from '../utils/txActions';
 import MonthSelector from '../components/MonthSelector';
 import TransactionItem from '../components/TransactionItem';
@@ -184,23 +186,37 @@ export default function HistoryScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const jumpToLatestAt: number | undefined = route.params?.jumpToLatestAt;
+  const filterAt: number | undefined = route.params?.filterAt;
+  const filterMonth: string | undefined = route.params?.filterMonth;
+  const filterCategoryName: string | undefined = route.params?.filterCategoryName;
+  const filterType: TransactionType | undefined = route.params?.filterType;
+  const filterColor: string | undefined = route.params?.filterColor;
+  const routeParamsRef = useRef(route.params);
+  routeParamsRef.current = route.params;
   const { width, height } = useWindowDimensions();
   const webPageHeight = Platform.OS === 'web' ? Math.max(300, height - 68) : undefined;
 
   const anchorMonth = useRef(getMonthKey(new Date())).current;
   const months = useMemo(() => buildMonthWindow(anchorMonth), [anchorMonth]);
   const initialIndex = useMemo(() => {
-    const latestIdx = months.indexOf(getMonthKey(new Date()));
-    return latestIdx >= 0 ? latestIdx : PAST_MONTHS;
-  }, [months]);
+    const targetMonth = filterMonth && months.includes(filterMonth) ? filterMonth : getMonthKey(new Date());
+    const idx = months.indexOf(targetMonth);
+    return idx >= 0 ? idx : PAST_MONTHS;
+  }, [months, filterMonth]);
 
   const pagerRef = useRef<FlatList<string>>(null);
   const activeIndexRef = useRef(initialIndex);
   const isUserDraggingRef = useRef(false);
   const lastJumpRef = useRef<number | null>(null);
+  const lastFilterAtRef = useRef<number | null>(null);
   const lastResetAtRef = useRef(0);
   const [scrollToTopTrigger, setScrollToTopTrigger] = useState(0);
   const [swipeActive, setSwipeActive] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<{
+    categoryName: string;
+    type: TransactionType;
+    color: string;
+  } | null>(null);
   const [txsByMonth, setTxsByMonth] = useState<Record<string, TransactionWithDetails[]>>({});
 
   const resetToLatest = useCallback(() => {
@@ -222,10 +238,16 @@ export default function HistoryScreen() {
 
   useEffect(() => {
     const unsubFocus = navigation.addListener('focus', () => {
+      const pendingFilterAt = routeParamsRef.current?.filterAt;
+      if (typeof pendingFilterAt === 'number' && pendingFilterAt !== lastFilterAtRef.current) {
+        return;
+      }
+      setActiveFilter(null);
       resetToLatest();
     });
     const unsubTabPress = navigation.addListener('tabPress', () => {
       if (navigation.isFocused()) {
+        setActiveFilter(null);
         resetToLatest();
       }
     });
@@ -238,8 +260,29 @@ export default function HistoryScreen() {
   useEffect(() => {
     if (!jumpToLatestAt || jumpToLatestAt === lastJumpRef.current) return;
     lastJumpRef.current = jumpToLatestAt;
+    setActiveFilter(null);
     resetToLatest();
   }, [jumpToLatestAt, resetToLatest]);
+
+  useEffect(() => {
+    if (!filterAt || filterAt === lastFilterAtRef.current || !filterCategoryName || !filterType) return;
+    lastFilterAtRef.current = filterAt;
+    setActiveFilter({
+      categoryName: filterCategoryName,
+      type: filterType,
+      color: filterColor ?? theme.primary,
+    });
+    if (filterMonth) {
+      const targetIdx = months.indexOf(filterMonth);
+      if (targetIdx >= 0) {
+        isUserDraggingRef.current = false;
+        activeIndexRef.current = targetIdx;
+        setSelectedMonth(filterMonth);
+        pagerRef.current?.scrollToIndex({ index: targetIdx, animated: false });
+      }
+    }
+    setScrollToTopTrigger((c) => c + 1);
+  }, [filterAt, filterMonth, filterCategoryName, filterType, filterColor, months, setSelectedMonth, theme.primary]);
 
   useEffect(() => {
     setTxsByMonth({});
@@ -335,10 +378,87 @@ export default function HistoryScreen() {
     [width],
   );
 
+  const filterMonthTxs = useCallback(
+    (list: TransactionWithDetails[] | undefined) => {
+      if (!list || !activeFilter) return list;
+      return list.filter((tx) => {
+        if (tx.type !== activeFilter.type) return false;
+        const catName = tx.category_name ?? 'Khác';
+        return catName === activeFilter.categoryName;
+      });
+    },
+    [activeFilter],
+  );
+
+  const activeFilterTotal = useMemo(() => {
+    if (!activeFilter) return 0;
+    const filtered = filterMonthTxs(txsByMonth[selectedMonth]) ?? [];
+    return filtered.reduce((s, t) => s + t.amount, 0);
+  }, [activeFilter, filterMonthTxs, txsByMonth, selectedMonth]);
+
   return (
     <SafeAreaView style={{ flex: 1, minHeight: 0, backgroundColor: theme.bg }} edges={['top']}>
       <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
         <MonthSelector month={selectedMonth} onChange={setSelectedMonth} />
+        {activeFilter && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: theme.card,
+              borderRadius: 14,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              marginBottom: 8,
+              borderWidth: 1,
+              borderColor: activeFilter.color + '55',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
+              <View
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: activeFilter.color,
+                  marginRight: 8,
+                }}
+              />
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
+                {activeFilter.categoryName}
+              </Text>
+              <Text
+                style={{
+                  color: theme.textSecondary,
+                  fontSize: 12,
+                  fontWeight: '700',
+                  marginLeft: 8,
+                  fontVariant: ['tabular-nums'],
+                }}
+                numberOfLines={1}
+              >
+                • {formatVND(activeFilterTotal)}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setActiveFilter(null)}
+              hitSlop={8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 3,
+                backgroundColor: theme.cardSoft,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 10,
+              }}
+            >
+              <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '700' }}>Bỏ lọc</Text>
+              <Ionicons name="close" size={14} color={theme.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       <FlatList
@@ -365,7 +485,7 @@ export default function HistoryScreen() {
           <MonthHistoryPage
             width={width}
             webHeight={webPageHeight}
-            txs={txsByMonth[monthKey]}
+            txs={filterMonthTxs(txsByMonth[monthKey])}
             theme={theme}
             onPressTx={handlePressTx}
             onDuplicate={handleDuplicate}

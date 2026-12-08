@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { ThemeColors } from '../constants/theme';
 import { TransactionWithDetails } from '../types';
 import { daysInMonth, formatVND, getTodayISO } from '../utils/format';
@@ -204,14 +205,30 @@ const SpendingCalendar = memo(function SpendingCalendar({
               </Text>
               <View style={styles.detailTotals}>
                 {selectedTotals.income > 0 && (
-                  <Text style={[styles.detailTotalText, { color: theme.income }]}>
-                    +{formatVND(selectedTotals.income)}
-                  </Text>
+                  <View
+                    style={[
+                      styles.totalBadge,
+                      { backgroundColor: theme.income + '18', borderColor: theme.income + '35' },
+                    ]}
+                  >
+                    <Ionicons name="arrow-down-circle" size={14} color={theme.income} />
+                    <Text style={[styles.detailTotalText, { color: theme.income }]}>
+                      {formatVND(selectedTotals.income)}
+                    </Text>
+                  </View>
                 )}
                 {selectedTotals.expense > 0 && (
-                  <Text style={[styles.detailTotalText, { color: theme.expense }]}>
-                    -{formatVND(selectedTotals.expense)}
-                  </Text>
+                  <View
+                    style={[
+                      styles.totalBadge,
+                      { backgroundColor: theme.expense + '18', borderColor: theme.expense + '35' },
+                    ]}
+                  >
+                    <Ionicons name="arrow-up-circle" size={14} color={theme.expense} />
+                    <Text style={[styles.detailTotalText, { color: theme.expense }]}>
+                      {formatVND(selectedTotals.expense)}
+                    </Text>
+                  </View>
                 )}
               </View>
             </View>
@@ -337,8 +354,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'flex-end',
-    gap: 8,
+    gap: 6,
     flexShrink: 1,
+  },
+  totalBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   detailTotalText: {
     fontSize: 12,

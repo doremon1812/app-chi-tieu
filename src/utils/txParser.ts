@@ -25,7 +25,15 @@ const EXPENSE_KEYWORDS = [
 ];
 
 const BANK_ALIASES: { keywords: string[]; walletMatch: string[]; fallbackType: 'ewallet' | 'bank' }[] = [
-  { keywords: ['momo', 'mo mo', 'chuyển thêm', 'giao dịch hoàn thành chỉ trong'], walletMatch: ['momo'], fallbackType: 'ewallet' },
+  {
+    keywords: [
+      'momo', 'mo mo', 'momoqr', 'túi thần tài', 'tui than tai', 'ví trả sau', 'vi tra sau',
+      'thưởng xu', 'thuong xu', 'trúng xu', 'trung xu', 'quá trình giao dịch', 'qua trinh giao dich',
+      'chia tiền', 'chia tien', 'rút về ví', 'rut ve vi', 'chuyển thêm', 'giao dịch hoàn thành chỉ trong',
+    ],
+    walletMatch: ['momo'],
+    fallbackType: 'ewallet',
+  },
   { keywords: ['zalopay', 'zalo pay'], walletMatch: ['zalo'], fallbackType: 'ewallet' },
   { keywords: ['vnpay', 'shopeepay'], walletMatch: ['vnpay', 'shopee'], fallbackType: 'ewallet' },
   { keywords: ['vietcombank', 'vcb'], walletMatch: ['vietcombank', 'vcb'], fallbackType: 'bank' },
@@ -44,7 +52,7 @@ const BANK_ALIASES: { keywords: string[]; walletMatch: string[]; fallbackType: '
 const CATEGORY_HINTS: { categoryNames: string[]; keywords: string[] }[] = [
   {
     categoryNames: ['ăn uống'],
-    keywords: ['ăn uống', 'ăn sáng', 'ăn trưa', 'ăn tối', 'cafe', 'coffee', 'highlands', 'phúc long', 'trà sữa', 'grabfood', 'shopeefood', 'befood', 'quán ăn', 'nhà hàng', 'cơm', 'phở', 'bún', 'kfc', 'lotteria', 'circle k', 'gs25', 'winmart', 'bách hóa', 'mixue', 'starbucks'],
+    keywords: ['ăn uống', 'ăn sáng', 'ăn trưa', 'ăn tối', 'cafe', 'coffee', 'highlands', 'phúc long', 'trà sữa', 'grabfood', 'shopeefood', 'befood', 'quán ăn', 'nhà hàng', 'cơm', 'phở', 'bún', 'kfc', 'lotteria', 'mixue', 'starbucks'],
   },
   {
     categoryNames: ['đi lại'],
@@ -52,7 +60,7 @@ const CATEGORY_HINTS: { categoryNames: string[]; keywords: string[] }[] = [
   },
   {
     categoryNames: ['mua sắm'],
-    keywords: ['mua sắm', 'shopee', 'lazada', 'tiki', 'tiktok', 'siêu thị', 'coopmart', 'aeon', 'uniqlo', 'zara', 'cellphones', 'thế giới di động'],
+    keywords: ['mua sắm', 'chợ, siêu thị', 'siêu thị', 'bách hóa xanh', 'bách hóa', '7-eleven', 'circle k', 'gs25', 'winmart', 'shopee', 'lazada', 'tiki', 'tiktok', 'coopmart', 'aeon', 'uniqlo', 'zara', 'cellphones', 'thế giới di động'],
   },
   {
     categoryNames: ['hóa đơn', 'nhà cửa'],
@@ -351,10 +359,13 @@ function isBoilerplateLine(line: string): boolean {
   if (line.length < 3) return true;
   if (/^\d{1,2}:\d{2}$/.test(line)) return true; // đồng hồ trên status bar: 15:46
   if (/^\d{1,3}%?$/.test(line)) return true; // % pin: 85, 84%
+  if (/^#?\d[\d\s-]{5,}$/.test(line)) return true; // mã đơn hàng / mã GD toàn số
   if (/^(mobifone|viettel|vinaphone|vietnamobile|itelecom|wintel|lte|4g|5g|wifi)$/i.test(line)) return true;
-  if (/^[+\-−–—]?\s*[\d., ]+\s*(đ|₫|vnd|vnđ)?$/i.test(line)) return true;
-  if (/^(số dư|so du|sd|số tiền|so tien|tài khoản thanh toán|tai khoan thanh toan|mã giao dịch|ma giao dich|mã gd|ma gd|thời gian|thoi gian|nguồn tiền|nguon tien|phí giao dịch|phi giao dich|miễn phí|mien phi)\b/i.test(line)) return true;
-  if (/^(giao dịch thành công|chuyển tiền thành công|chuyển khoản thành công|thanh toán thành công|nhận tiền thành công|nạp tiền thành công|chi tiết giao dịch|biên lai giao dịch|biến động số dư|thông báo|thông báo vcb|thông báo bidv|chia sẻ|chia sẻ biên lai|ảnh|momo|từ|tới|đến|người nhận|tên người nhận|người gửi|chuyển thêm|trò chuyện|quản lý chi tiêu|hoàn tất|về trang chủ|lưu ảnh|chụp màn hình)$/i.test(line)) {
+  if (/^[+\-−–—]?\s*[\d., ]+\s*(đ|₫|vnd|vnđ|xu)$/i.test(line)) return true;
+  if (/người theo dõi$/i.test(line)) return true;
+  if (/^\*?tiền từ túi thần tài/i.test(line)) return true;
+  if (/^(số dư|so du|sd|số tiền|so tien|tài khoản thanh toán|tai khoan thanh toan|tài khoản\/thẻ|tai khoan\/the|mã giao dịch|ma giao dich|mã gd|ma gd|mã đơn hàng|ma don hang|thời gian|thoi gian|nguồn tiền|nguon tien|phí giao dịch|phi giao dich|tổng phí|tong phi|miễn phí|mien phi|thưởng xu|thuong xu|trạng thái|trang thai|danh mục|danh muc|dịch vụ|dich vu)\b/i.test(line)) return true;
+  if (/^(giao dịch thành công|chuyển tiền thành công|chuyển khoản thành công|thanh toán thành công|nhận tiền thành công|nạp tiền thành công|chi tiết giao dịch|biên lai giao dịch|biến động số dư|quá trình giao dịch|quản lý giao dịch|thành công|thông báo|thông báo vcb|thông báo bidv|chia sẻ|chia sẻ biên lai|ảnh|momo|từ|tới|đến|người nhận|tên người nhận|người gửi|chuyển thêm|trò chuyện|quản lý chi tiêu|hoàn tất|về trang chủ|lưu ảnh|chụp màn hình|liên hệ cskh|chia tiền|quét mã|theo dõi|thu thập|xem ngay|chợ, siêu thị|ăn uống & mua sắm)$/i.test(line)) {
     return true;
   }
   if (/^\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}\/\d{1,2}/.test(line)) return true; // "15:30 - 30/11/2026 ..."
@@ -373,7 +384,14 @@ function cleanNoteText(s: string): string {
 function extractNote(rawText: string): string {
   const normalized = rawText.replace(/\r\n?/g, '\n');
 
-  // 1. Nhãn nội dung / lời nhắn cùng dòng (VD: "Nội dung giao dịch: ...", "Lời nhắn: ăn cơm")
+  // 1. Nhãn Dịch vụ / tên cửa hàng trên Chi Tiết Giao Dịch MoMo (VD: "Dịch vụ\nBÁCH HÓA XANH" hoặc "Dịch vụ: BÁCH HÓA XANH")
+  const serviceMatch = normalized.match(/(?:^|\n)\s*(?:dịch vụ|dich vu)\s*(?::\s*|\n\s*)([^\n]{2,70})/i);
+  if (serviceMatch && serviceMatch[1]) {
+    const cleaned = cleanNoteText(serviceMatch[1]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
+  }
+
+  // 2. Nhãn nội dung / lời nhắn cùng dòng (bỏ qua nếu chỉ là mã đơn hàng toàn số)
   const explicitSameLine = normalized.match(
     /(?:nội dung giao dịch|noi dung giao dich|nội dung chuyển tiền|noi dung chuyen tien|nội dung|noi dung|lời nhắn|loi nhan|ghi chú|ghi chu|\bnd\b)\s*[:.]\s*([^\n]{2,70})/i,
   );
@@ -382,7 +400,7 @@ function extractNote(rawText: string): string {
     if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
   }
 
-  // 2. Nhãn lời nhắn / nội dung ở dòng trên, giá trị ở dòng kế tiếp (biên lai MoMo)
+  // 3. Nhãn lời nhắn / nội dung ở dòng trên, giá trị ở dòng kế tiếp (biên lai MoMo)
   const explicitNextLine = normalized.match(
     /(?:^|\n)\s*(?:lời nhắn|loi nhan|nội dung giao dịch|noi dung giao dich|nội dung|noi dung|ghi chú|ghi chu)\s*:?\s*\n\s*([^\n]{2,70})/i,
   );
@@ -391,13 +409,13 @@ function extractNote(rawText: string): string {
     if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
   }
 
-  // 3. Thông báo MoMo: "Nhận tiền từ Nguyễn Thị Huỳnh Giao" / "Chuyển tiền đến ..." / "Thanh toán cho/tại ..."
+  // 4. Thông báo MoMo: "Nhận tiền từ ..." / "Chuyển tiền đến ..." / "Thanh toán ..."
   const momoAction = normalized.match(
-    /(?:nhận tiền từ|nhan tien tu|chuyển tiền (?:đến|tới|cho)|chuyen tien (?:den|toi|cho)|thanh toán (?:cho|tại)|thanh toan (?:cho|tai))\s+([^\n.,]{2,60})/i,
+    /(?:nhận tiền từ|nhan tien tu|chuyển tiền (?:đến|tới|cho)|chuyen tien (?:den|toi|cho)|thanh toán (?:cho|tại)?|thanh toan (?:cho|tai)?)\s+([^\n.,]{2,60})/i,
   );
   if (momoAction && momoAction[0]) {
     const cleaned = cleanNoteText(momoAction[0]);
-    if (cleaned) return cleaned;
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
   }
 
   // 4. Kiểu biên lai MoMo: "Tới\nNguyễn Thị Huỳnh Giao" hoặc "Người nhận\n..."
@@ -512,7 +530,7 @@ export function parseNotificationText(
     type,
     amount,
     wallet_id: walletId,
-    category_id: detectCategoryId(lower, type, categories),
+    category_id: detectCategoryId(nonPromoLower, type, categories),
     note: extractNote(clean),
     date,
     time,

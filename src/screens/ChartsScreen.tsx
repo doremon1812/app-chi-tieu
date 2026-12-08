@@ -69,6 +69,7 @@ const ChartMonthPage = memo(function ChartMonthPage({
   onPressTx,
   onDuplicateTx,
   onDeleteTx,
+  onPressCategory,
   onSwipeStart,
   onSwipeEnd,
 }: {
@@ -86,6 +87,7 @@ const ChartMonthPage = memo(function ChartMonthPage({
   onPressTx: (tx: TransactionWithDetails) => void;
   onDuplicateTx: (tx: TransactionWithDetails) => void;
   onDeleteTx: (tx: TransactionWithDetails) => void;
+  onPressCategory: (monthKey: string, item: CategoryStat, type: TransactionType) => void;
   onSwipeStart: () => void;
   onSwipeEnd: () => void;
 }) {
@@ -197,7 +199,11 @@ const ChartMonthPage = memo(function ChartMonthPage({
 
         <View style={card}>
           <Text style={title}>Cơ cấu {TYPE_LABEL[type].toLowerCase()}</Text>
-          <DonutChart data={breakdown} label={TYPE_LABEL[type]} />
+          <DonutChart
+            data={breakdown}
+            label={TYPE_LABEL[type]}
+            onPressItem={(item) => onPressCategory(monthKey, item, type)}
+          />
         </View>
 
         <View style={card}>
@@ -398,6 +404,18 @@ export default function ChartsScreen() {
 
   const handleSwipeStart = useCallback(() => setSwipeActive(true), []);
   const handleSwipeEnd = useCallback(() => setSwipeActive(false), []);
+  const handlePressCategory = useCallback(
+    (mk: string, item: CategoryStat, txType: TransactionType) => {
+      navigation.navigate('Lịch sử', {
+        filterMonth: mk,
+        filterCategoryName: item.name,
+        filterType: txType,
+        filterColor: item.color,
+        filterAt: Date.now(),
+      });
+    },
+    [navigation],
+  );
 
   return (
     <SafeAreaView style={{ flex: 1, minHeight: 0, backgroundColor: theme.bg }} edges={['top']}>
@@ -441,6 +459,7 @@ export default function ChartsScreen() {
             onPressTx={handlePressTx}
             onDuplicateTx={handleDuplicateTx}
             onDeleteTx={handleDeleteTx}
+            onPressCategory={handlePressCategory}
             onSwipeStart={handleSwipeStart}
             onSwipeEnd={handleSwipeEnd}
           />
