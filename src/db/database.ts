@@ -1,7 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 import { File, Paths } from 'expo-file-system';
 import {
-  BackupPayload, Category, CategoryStat, ChartPeriodMode, DailyStat, MonthComparisonStat, MonthlySummary,
+  BackupPayload, Category, CategoryStat, ChartPeriodMode, DailyStat, HapticsLevel, LearnedCategoryHint, MonthComparisonStat, MonthlySummary,
   Transaction, TransactionType, TransactionWithDetails, UserProfile, Wallet, WalletWithBalance,
 } from '../types';
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from '../constants/defaults';
@@ -149,7 +149,10 @@ export async function initDatabase(): Promise<void> {
       category_id INTEGER,
       note TEXT NOT NULL DEFAULT '',
       date TEXT NOT NULL,
-      time TEXT NOT NULL DEFAULT ''
+      time TEXT NOT NULL DEFAULT '',
+      location_name TEXT NOT NULL DEFAULT '',
+      location_lat REAL,
+      location_lng REAL
     );
     CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
@@ -159,6 +162,15 @@ export async function initDatabase(): Promise<void> {
   const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions)');
   if (!cols.some((c) => c.name === 'time')) {
     await db.execAsync("ALTER TABLE transactions ADD COLUMN time TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.some((c) => c.name === 'location_name')) {
+    await db.execAsync("ALTER TABLE transactions ADD COLUMN location_name TEXT NOT NULL DEFAULT ''");
+  }
+  if (!cols.some((c) => c.name === 'location_lat')) {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN location_lat REAL');
+  }
+  if (!cols.some((c) => c.name === 'location_lng')) {
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN location_lng REAL');
   }
   const catCols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(categories)');
   if (!catCols.some((c) => c.name === 'sort_order')) {
@@ -299,8 +311,9 @@ export type TxInput = Omit<Transaction, 'id'>;
 export async function createTransaction(t: TxInput): Promise<void> {
   const db = await getDb();
   await db.runAsync(
-    'INSERT INTO transactions (type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO transactions (type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time, location_name, location_lat, location_lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
+    t.location_name ?? '', t.location_lat ?? null, t.location_lng ?? null,
   );
   scheduleAutoSnapshot();
 }
@@ -308,8 +321,9 @@ export async function createTransaction(t: TxInput): Promise<void> {
 export async function updateTransaction(id: number, t: TxInput): Promise<void> {
   const db = await getDb();
   await db.runAsync(
-    'UPDATE transactions SET type=?, amount=?, fee=?, wallet_id=?, to_wallet_id=?, category_id=?, note=?, date=?, time=? WHERE id=?',
-    t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '', id,
+    'UPDATE transactions SET type=?, amount=?, fee=?, wallet_id=?, to_wallet_id=?, category_id=?, note=?, date=?, time=?, location_name=?, location_lat=?, location_lng=? WHERE id=?',
+    t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
+    t.location_name ?? '', t.location_lat ?? null, t.location_lng ?? null, id,
   );
   scheduleAutoSnapshot();
 }
@@ -318,6 +332,18 @@ export async function deleteTransaction(id: number): Promise<void> {
   const db = await getDb();
   await db.runAsync('DELETE FROM transactions WHERE id=?', id);
   scheduleAutoSnapshot();
+}
+
+export async function getLearnedCategoryHints(): Promise<LearnedCategoryHint[]> {
+  const db = await getDb();
+  return db.getAllAsync<LearnedCategoryHint>(
+    `SELECT LOWER(TRIM(note)) AS note, type, category_id, COUNT(*) AS count
+     FROM transactions
+     WHERE category_id IS NOT NULL AND LENGTH(TRIM(note)) >= 2
+     GROUP BY LOWER(TRIM(note)), type, category_id
+     ORDER BY count DESC, MAX(id) DESC
+     LIMIT 250`,
+  );
 }
 
 // ---------- Analytics ----------
@@ -439,6 +465,16 @@ export async function getYearlyComparison(year: string): Promise<MonthComparison
     const v = map.get(mk) ?? { income: 0, expense: 0 };
     return { monthKey: mk, income: v.income, expense: v.expense };
   });
+}
+
+export async function getCategoryUsageCounts(): Promise<Record<number, number>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ category_id: number; c: number }>(
+    'SELECT category_id, COUNT(*) AS c FROM transactions WHERE category_id IS NOT NULL GROUP BY category_id',
+  );
+  const counts: Record<number, number> = {};
+  for (const r of rows) counts[r.category_id] = r.c;
+  return counts;
 }
 
 // ---------- Meta, demo, reset, backup restore ----------
@@ -574,7 +610,26 @@ export async function setChartPeriodMode(mode: ChartPeriodMode): Promise<void> {
   scheduleAutoSnapshot();
 }
 
+export async function getHapticsLevel(): Promise<HapticsLevel> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ value: string }>("SELECT value FROM app_meta WHERE key='haptics_enabled'");
+  const v = r?.value;
+  if (v === 'off' || v === '0') return 'off';
+  if (v === 'light' || v === '1') return 'light';
+  if (v === 'medium' || v === 'heavy') return v;
+  return 'light';
+}
+
+export async function setHapticsLevel(level: HapticsLevel): Promise<void> {
+  const db = await getDb();
+  await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('haptics_enabled', ?)", level);
+  scheduleAutoSnapshot();
+}
+
 export async function seedDemoTransactions(): Promise<void> {
+  // Chỉ chạy khi test local (__DEV__ = true), tuyệt đối không chạy trên bản .ipa Release
+  if (!__DEV__) return;
+
   const db = await getDb();
   const wallets = await getWalletsWithBalance();
   const cats = await getCategories();
@@ -586,43 +641,192 @@ export async function seedDemoTransactions(): Promise<void> {
   const nowMonth = getMonthKey(new Date());
   const day = (m: number, d: number) => `${shiftMonthKey(nowMonth, -m)}-${String(d).padStart(2, '0')}`;
 
+  // Các cụm tọa độ thật tại TP.HCM để test gom cụm & tách cụm bản đồ bong bóng
+  const LOCS = {
+    highlandsQ1: { location_name: 'Highlands Coffee, Quận 1, TP.HCM', location_lat: 10.7769, location_lng: 106.7009 },
+    phoQ1: { location_name: 'Phở Hòa, Quận 1, TP.HCM', location_lat: 10.7782, location_lng: 106.7016 },
+    circleKQ1: { location_name: 'Circle K, Quận 1, TP.HCM', location_lat: 10.7755, location_lng: 106.6998 },
+    landmarkBT: { location_name: 'Landmark 81, Bình Thạnh, TP.HCM', location_lat: 10.7950, location_lng: 106.7218 },
+    sevenBT: { location_name: '7-Eleven, Bình Thạnh, TP.HCM', location_lat: 10.7962, location_lng: 106.7204 },
+    bhxThuDuc: { location_name: 'Bách Hóa Xanh, Thủ Đức, TP.HCM', location_lat: 10.8495, location_lng: 106.7718 },
+    winmartTD: { location_name: 'WinMart, Thủ Đức, TP.HCM', location_lat: 10.8511, location_lng: 106.7731 },
+    xangQ3: { location_name: 'Petrolimex, Quận 3, TP.HCM', location_lat: 10.7845, location_lng: 106.6865 },
+    officeQ1: { location_name: 'Bitexco, Quận 1, TP.HCM', location_lat: 10.7716, location_lng: 106.7044 },
+  };
+
   const rows: TxInput[] = [
-    // Hôm nay
-    { type: 'expense', amount: 55_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Highlands Coffee', date: today, time: '08:24' },
-    { type: 'expense', amount: 230_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: 'WinMart', date: today, time: '12:15' },
-    // Hôm qua
-    { type: 'expense', amount: 68_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Đi lại'), note: 'Grab', date: shiftDateISO(today, -1), time: '18:42' },
-    { type: 'income', amount: 18_000_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('income', 'Lương'), note: 'Lương tháng', date: shiftDateISO(today, -1), time: '09:00' },
+    // Hôm nay: nhiều giao dịch cả Thu + Chi trong 1 ngày
+    { type: 'expense', amount: 55_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Highlands Coffee', date: today, time: '08:15', ...LOCS.highlandsQ1 },
+    { type: 'expense', amount: 42_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: '7-ELEVEN', date: today, time: '09:30', ...LOCS.sevenBT },
+    { type: 'expense', amount: 65_000, fee: 0, wallet_id: w(0), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Cơm trưa văn phòng', date: today, time: '12:10', ...LOCS.phoQ1 },
+    { type: 'income', amount: 350_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('income', 'Thưởng'), note: 'Hoàn tiền & chia bill', date: today, time: '13:05', ...LOCS.officeQ1 },
+    { type: 'expense', amount: 185_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: 'Bách Hóa Xanh', date: today, time: '18:20', ...LOCS.bhxThuDuc },
+
+    // Hôm qua: cả Thu + Chi + Di chuyển
+    { type: 'income', amount: 18_500_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('income', 'Lương'), note: 'Lương tháng', date: shiftDateISO(today, -1), time: '09:00', ...LOCS.officeQ1 },
+    { type: 'expense', amount: 48_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Phúc Long', date: shiftDateISO(today, -1), time: '09:45', ...LOCS.highlandsQ1 },
+    { type: 'expense', amount: 72_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Đi lại'), note: 'GrabCar', date: shiftDateISO(today, -1), time: '18:15', ...LOCS.xangQ3 },
+    { type: 'expense', amount: 290_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Giải trí'), note: 'CGV Landmark 81', date: shiftDateISO(today, -1), time: '20:10', ...LOCS.landmarkBT },
+
     // 2 ngày trước
-    { type: 'expense', amount: 3_000_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Nhà cửa'), note: 'Tiền nhà', date: shiftDateISO(today, -2), time: '10:20' },
-    { type: 'expense', amount: 640_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Giải trí'), note: 'Steam', date: shiftDateISO(today, -2), time: '21:15' },
-    // 3 ngày trước
-    { type: 'expense', amount: 45_000, fee: 0, wallet_id: w(0), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Phở Bát Đàn', date: shiftDateISO(today, -3), time: '12:30' },
-    { type: 'expense', amount: 320_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: 'Shopee', date: shiftDateISO(today, -3), time: '19:45' },
-    { type: 'transfer', amount: 2_000_000, fee: 0, wallet_id: w(1), to_wallet_id: w(0), category_id: cat('transfer', 'Rút tiền mặt'), note: 'Rút ATM', date: shiftDateISO(today, -3), time: '15:10' },
+    { type: 'expense', amount: 3_500_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Nhà cửa'), note: 'Tiền nhà', date: shiftDateISO(today, -2), time: '10:05', ...LOCS.bhxThuDuc },
+    { type: 'expense', amount: 85_000, fee: 0, wallet_id: w(0), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Bún bò Huế', date: shiftDateISO(today, -2), time: '12:25', ...LOCS.phoQ1 },
+    { type: 'income', amount: 1_200_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('income', 'Kinh doanh'), note: 'Thu nhập freelance', date: shiftDateISO(today, -2), time: '16:40', ...LOCS.officeQ1 },
+    { type: 'expense', amount: 145_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: 'WinMart', date: shiftDateISO(today, -2), time: '19:10', ...LOCS.winmartTD },
   ];
 
-  // Các tháng trước (1 đến 3 tháng trước) để vuốt lịch sử, so sánh % tháng trước & biểu đồ 6 tháng
-  for (let m = 1; m <= 3; m++) {
-    rows.push({ type: 'income', amount: 16_500_000 + (3 - m) * 500_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('income', 'Lương'), note: 'Lương tháng', date: day(m, 5), time: '09:00' });
-    rows.push({ type: 'income', amount: 1_200_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('income', 'Thưởng'), note: 'Thưởng dự án', date: day(m, 20), time: '16:30' });
-    rows.push({ type: 'expense', amount: 3_000_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Nhà cửa'), note: 'Tiền nhà', date: day(m, 6), time: '10:00' });
-    rows.push({ type: 'expense', amount: 850_000 + m * 120_000, fee: 0, wallet_id: w(1), to_wallet_id: null, category_id: cat('expense', 'Hóa đơn'), note: 'Tiền điện nước', date: day(m, 8), time: '14:20' });
-    rows.push({ type: 'expense', amount: 65_000, fee: 0, wallet_id: w(0), to_wallet_id: null, category_id: cat('expense', 'Ăn uống'), note: 'Highlands Coffee', date: day(m, 10), time: '08:30' });
-    rows.push({ type: 'expense', amount: 420_000 + m * 80_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Mua sắm'), note: 'WinMart', date: day(m, 14), time: '18:05' });
-    rows.push({ type: 'expense', amount: 180_000, fee: 0, wallet_id: w(0), to_wallet_id: null, category_id: cat('expense', 'Đi lại'), note: 'Đổ xăng', date: day(m, 18), time: '17:40' });
-    rows.push({ type: 'expense', amount: 280_000, fee: 0, wallet_id: w(2), to_wallet_id: null, category_id: cat('expense', 'Giải trí'), note: 'CGV Xem phim', date: day(m, 22), time: '20:15' });
-    rows.push({ type: 'transfer', amount: 3_000_000, fee: 0, wallet_id: w(1), to_wallet_id: w(3), category_id: cat('transfer', 'Chuyển tiết kiệm'), note: 'Gửi tiết kiệm', date: day(m, 7), time: '11:00' });
+  // Rải dày trong 2 tháng (tháng hiện tại m=0 và tháng trước m=1), mỗi ngày test có 2-4 giao dịch Thu/Chi
+  const locList = Object.values(LOCS);
+  for (let m = 0; m <= 1; m++) {
+    const busyDays = [1, 3, 5, 7, 10, 12, 15, 18, 20, 23, 25, 28];
+    for (let idx = 0; idx < busyDays.length; idx++) {
+      const d = busyDays[idx];
+      const dt = day(m, d);
+      if (dt > today || dt === today || dt === shiftDateISO(today, -1) || dt === shiftDateISO(today, -2)) continue;
+      const locA = locList[(idx + m) % locList.length];
+      const locB = locList[(idx + m + 3) % locList.length];
+
+      rows.push({
+        type: 'expense',
+        amount: 35_000 + (idx % 4) * 15_000,
+        fee: 0,
+        wallet_id: w(2),
+        to_wallet_id: null,
+        category_id: cat('expense', 'Ăn uống'),
+        note: idx % 2 === 0 ? 'Highlands Coffee' : 'Cà phê sáng',
+        date: dt,
+        time: '08:20',
+        ...locA,
+      });
+      rows.push({
+        type: 'expense',
+        amount: 120_000 + (idx % 5) * 65_000,
+        fee: 0,
+        wallet_id: w(1),
+        to_wallet_id: null,
+        category_id: cat('expense', idx % 3 === 0 ? 'Mua sắm' : idx % 3 === 1 ? 'Đi lại' : 'Ăn uống'),
+        note: idx % 3 === 0 ? 'Bách Hóa Xanh' : idx % 3 === 1 ? 'Đổ xăng & Grab' : 'Ăn tối cùng bạn',
+        date: dt,
+        time: '18:35',
+        ...locB,
+      });
+
+      if (d === 5) {
+        rows.push({
+          type: 'income',
+          amount: 18_000_000,
+          fee: 0,
+          wallet_id: w(1),
+          to_wallet_id: null,
+          category_id: cat('income', 'Lương'),
+          note: 'Lương tháng',
+          date: dt,
+          time: '09:00',
+          ...LOCS.officeQ1,
+        });
+      }
+      if (d === 10 || d === 20) {
+        rows.push({
+          type: 'income',
+          amount: 500_000 + idx * 100_000,
+          fee: 0,
+          wallet_id: w(2),
+          to_wallet_id: null,
+          category_id: cat('income', 'Thưởng'),
+          note: d === 10 ? 'Hoàn tiền & lãi' : 'Thưởng dự án',
+          date: dt,
+          time: '15:15',
+          ...LOCS.officeQ1,
+        });
+      }
+      if (d === 7) {
+        rows.push({
+          type: 'expense',
+          amount: 3_500_000,
+          fee: 0,
+          wallet_id: w(1),
+          to_wallet_id: null,
+          category_id: cat('expense', 'Nhà cửa'),
+          note: 'Tiền nhà',
+          date: dt,
+          time: '10:00',
+          ...LOCS.bhxThuDuc,
+        });
+      }
+      if (d === 15) {
+        rows.push({
+          type: 'expense',
+          amount: 920_000,
+          fee: 0,
+          wallet_id: w(1),
+          to_wallet_id: null,
+          category_id: cat('expense', 'Hóa đơn'),
+          note: 'Tiền điện nước & Internet',
+          date: dt,
+          time: '14:10',
+          ...LOCS.winmartTD,
+        });
+      }
+      if (d === 23) {
+        rows.push({
+          type: 'expense',
+          amount: 360_000,
+          fee: 0,
+          wallet_id: w(2),
+          to_wallet_id: null,
+          category_id: cat('expense', 'Giải trí'),
+          note: 'CGV Xem phim',
+          date: dt,
+          time: '20:30',
+          ...LOCS.landmarkBT,
+        });
+      }
+    }
   }
 
   const valid = rows.filter((r) => r.date <= today);
   await db.withTransactionAsync(async () => {
     for (const t of valid) {
       await db.runAsync(
-        'INSERT INTO transactions (type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
+        'INSERT INTO transactions (type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time, location_name, location_lat, location_lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        t.type,
+        t.amount,
+        t.fee,
+        t.wallet_id,
+        t.to_wallet_id,
+        t.category_id,
+        t.note,
+        t.date,
+        t.time ?? '',
+        t.location_name ?? '',
+        t.location_lat ?? null,
+        t.location_lng ?? null,
       );
     }
+  });
+  scheduleAutoSnapshot();
+}
+
+export async function seedDevDataIfNeeded(): Promise<void> {
+  if (!__DEV__) return;
+  const db = await getDb();
+  const seeded = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = 'dev_auto_seeded'",
+  );
+  if (seeded?.value === '1') return;
+
+  const existing = await db.getFirstAsync<{ c: number }>('SELECT COUNT(*) as c FROM transactions');
+  if ((existing?.c ?? 0) === 0) {
+    await seedDemoTransactions();
+  }
+  await db.runAsync("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('dev_auto_seeded', '1')");
+}
+
+export async function clearAllTransactions(): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM transactions');
+    await db.runAsync("DELETE FROM sqlite_sequence WHERE name='transactions'");
   });
   scheduleAutoSnapshot();
 }
@@ -674,8 +878,9 @@ export async function restoreFromPayload(p: BackupPayload): Promise<void> {
     }
     for (const t of p.transactions) {
       await db.runAsync(
-        'INSERT INTO transactions (id, type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO transactions (id, type, amount, fee, wallet_id, to_wallet_id, category_id, note, date, time, location_name, location_lat, location_lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         t.id, t.type, t.amount, t.fee, t.wallet_id, t.to_wallet_id, t.category_id, t.note, t.date, t.time ?? '',
+        t.location_name ?? '', t.location_lat ?? null, t.location_lng ?? null,
       );
     }
     if (p.meta) {

@@ -61,6 +61,9 @@ export function validateBackupPayload(data: unknown): BackupPayload {
       wallet_id: t.wallet_id, to_wallet_id: t.to_wallet_id ?? null,
       category_id: t.category_id ?? null, note: isStr(t.note) ? t.note : '', date: t.date,
       time: isStr(t.time) ? t.time : '',
+      location_name: isStr(t.location_name) ? t.location_name : '',
+      location_lat: isNum(t.location_lat) ? t.location_lat : null,
+      location_lng: isNum(t.location_lng) ? t.location_lng : null,
     })),
     ...(d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta)
       ? {

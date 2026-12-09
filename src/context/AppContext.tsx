@@ -1,13 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Text, View } from 'react-native';
-import { Category, ChartPeriodMode, TransactionType, TransactionWithDetails, UserProfile, WalletWithBalance } from '../types';
+import { Category, ChartPeriodMode, HapticsLevel, LearnedCategoryHint, TransactionType, TransactionWithDetails, UserProfile, WalletWithBalance } from '../types';
 import {
-  createTransaction, DEFAULT_USER_PROFILE, getCategories, getChartPeriodMode, getHideBalance,
-  getThemeMode, getUserProfile, getWalletsWithBalance, initDatabase,
-  setChartPeriodMode as persistChartPeriodMode, setHideBalance as persistHideBalance,
-  setThemeMode as persistThemeMode, setUserProfile as persistUserProfile,
+  createTransaction, DEFAULT_USER_PROFILE, getCategories, getChartPeriodMode, getHapticsLevel,
+  getHideBalance, getLearnedCategoryHints, getThemeMode, getUserProfile, getWalletsWithBalance,
+  initDatabase, seedDevDataIfNeeded, setChartPeriodMode as persistChartPeriodMode, setHapticsLevel as persistHapticsLevel,
+  setHideBalance as persistHideBalance, setThemeMode as persistThemeMode, setUserProfile as persistUserProfile,
 } from '../db/database';
+import { previewHapticsLevel, setHapticsLevelRuntime } from '../utils/haptics';
 import { formatVND, getMonthKey } from '../utils/format';
+import { getCurrentLocation } from '../utils/location';
 import { ThemeColors, ThemeMode, themes } from '../constants/theme';
 import {
   extractApplePayFromDeepLink,
@@ -33,6 +35,7 @@ export interface TxModalState {
 interface Ctx {
   wallets: WalletWithBalance[];
   categories: Category[];
+  learnedHints: LearnedCategoryHint[];
   selectedMonth: string;
   setSelectedMonth: (m: string) => void;
   refreshKey: number;
@@ -55,6 +58,8 @@ interface Ctx {
   toggleHideBalance: () => void;
   chartPeriodMode: ChartPeriodMode;
   setChartPeriodMode: (m: ChartPeriodMode) => void;
+  hapticsLevel: HapticsLevel;
+  setHapticsLevel: (level: HapticsLevel) => void;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -78,6 +83,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [wallets, setWallets] = useState<WalletWithBalance[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [learnedHints, setLearnedHints] = useState<LearnedCategoryHint[]>([]);
   const [selectedMonth, setSelectedMonth] = useState(getMonthKey(new Date()));
   const [refreshKey, setRefreshKey] = useState(0);
   const [txModal, setTxModal] = useState<TxModalState>({
@@ -90,9 +96,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [hideBalance, setHideBalanceState] = useState(false);
   const [chartPeriodMode, setChartPeriodModeState] = useState<ChartPeriodMode>('week');
+  const [hapticsLevel, setHapticsLevelState] = useState<HapticsLevel>('light');
 
   const walletsRef = useRef<WalletWithBalance[]>([]);
   const categoriesRef = useRef<Category[]>([]);
+  const learnedHintsRef = useRef<LearnedCategoryHint[]>([]);
   const lastHandledRef = useRef<{ url: string; at: number } | null>(null);
   const pendingQueueRef = useRef<PendingTxEntry[]>([]);
   const recentHandledFingerprintsRef = useRef<Map<string, number>>(new Map());
@@ -123,6 +131,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     markHandledFingerprint(next.text);
     const parsed = parseNotificationText(next.text, walletsRef.current, categoriesRef.current, {
       appName: next.appName,
+      learnedHints: learnedHintsRef.current,
     });
     txModalVisibleRef.current = true;
     setTxModal({ visible: true, editing: null, initialType: parsed.type, prefill: parsed });
@@ -159,22 +168,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const theme = themes[themeMode];
 
   const refreshAll = useCallback(async () => {
-    const [w, c, savedTheme, savedProfile, savedHide, savedPeriod] = await Promise.all([
+    const [w, c, hints, savedTheme, savedProfile, savedHide, savedPeriod, savedHaptics] = await Promise.all([
       getWalletsWithBalance(),
       getCategories(),
+      getLearnedCategoryHints(),
       getThemeMode(),
       getUserProfile(),
       getHideBalance(),
       getChartPeriodMode(),
+      getHapticsLevel(),
     ]);
     walletsRef.current = w;
     categoriesRef.current = c;
+    learnedHintsRef.current = hints;
     setWallets(w);
     setCategories(c);
+    setLearnedHints(hints);
     if (savedTheme) setThemeModeState(savedTheme);
     setProfile(savedProfile);
     setHideBalanceState(savedHide);
     setChartPeriodModeState(savedPeriod);
+    setHapticsLevelRuntime(savedHaptics);
+    setHapticsLevelState(savedHaptics);
     setRefreshKey((k) => k + 1);
   }, []);
 
@@ -190,9 +205,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const applePay = extractApplePayFromDeepLink(url);
       if (applePay) {
         lastHandledRef.current = { url, at: now };
-        const parsed = parseApplePayPayload(applePay, walletsRef.current, categoriesRef.current);
+        const parsed = parseApplePayPayload(applePay, walletsRef.current, categoriesRef.current, learnedHintsRef.current);
         if (applePay.autoSave && parsed.amount && parsed.amount > 0 && parsed.wallet_id != null) {
           try {
+            const loc = await getCurrentLocation(2500).catch(() => null);
             await createTransaction({
               type: parsed.type,
               amount: parsed.amount,
@@ -203,6 +219,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               note: parsed.note,
               date: parsed.date,
               time: parsed.time,
+              location_name: loc?.name ?? '',
+              location_lat: loc?.lat ?? null,
+              location_lng: loc?.lng ?? null,
             });
             await refreshAll();
             Alert.alert('Đã tự động ghi Apple Pay', `Chi tiêu: ${formatVND(parsed.amount)}\n${parsed.note}`);
@@ -231,9 +250,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const parsed = parseNotificationText(extracted.text, walletsRef.current, categoriesRef.current, {
         appName: extracted.appName,
         walletName: extracted.walletName,
+        learnedHints: learnedHintsRef.current,
       });
       if (extracted.autoSave && parsed.amount && parsed.amount > 0 && parsed.wallet_id != null) {
         try {
+          const loc = await getCurrentLocation(2500).catch(() => null);
           await createTransaction({
             type: parsed.type,
             amount: parsed.amount,
@@ -244,6 +265,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             note: parsed.note,
             date: parsed.date,
             time: parsed.time,
+            location_name: loc?.name ?? '',
+            location_lat: loc?.lat ?? null,
+            location_lng: loc?.lng ?? null,
           });
           await refreshAll();
           const label = parsed.type === 'income' ? 'Thu nhập' : 'Chi tiêu';
@@ -265,6 +289,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         await initDatabase();
+        if (__DEV__) {
+          await seedDevDataIfNeeded();
+        }
         const savedTheme = await getThemeMode();
         if (savedTheme) setThemeModeState(savedTheme);
         const savedProfile = await getUserProfile();
@@ -362,20 +389,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     persistChartPeriodMode(m).catch(() => {});
   }, []);
 
+  const setHapticsLevel = useCallback((level: HapticsLevel) => {
+    setHapticsLevelState(level);
+    setHapticsLevelRuntime(level);
+    persistHapticsLevel(level).catch(() => {});
+    previewHapticsLevel(level);
+  }, []);
+
   const value = useMemo(
     () => ({
-      wallets, categories, selectedMonth, setSelectedMonth, refreshKey, refreshAll,
+      wallets, categories, learnedHints, selectedMonth, setSelectedMonth, refreshKey, refreshAll,
       txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
       shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
       accountModalOpen, openAccountModal, closeAccountModal,
       hideBalance, toggleHideBalance, chartPeriodMode, setChartPeriodMode,
+      hapticsLevel, setHapticsLevel,
     }),
     [
-      wallets, categories, selectedMonth, refreshKey, refreshAll,
+      wallets, categories, learnedHints, selectedMonth, refreshKey, refreshAll,
       txModal, openTxModal, closeTxModal, themeMode, theme, setThemeMode, toggleTheme,
       shortcutBaseUrl, lastReceivedUrl, profile, updateProfile,
       accountModalOpen, openAccountModal, closeAccountModal,
       hideBalance, toggleHideBalance, chartPeriodMode, setChartPeriodMode,
+      hapticsLevel, setHapticsLevel,
     ],
   );
 

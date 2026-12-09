@@ -4,14 +4,15 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { getLastBackupTime } from '../db/database';
+import { HapticsLevel } from '../types';
+import { clearAllTransactions, getLastBackupTime, seedDemoTransactions } from '../db/database';
 import { exportBackupToShareSheet, importBackupFromPicker } from '../db/backup';
 import WalletsScreen from './WalletsScreen';
 import CategoriesModal from '../components/CategoriesModal';
 import SmartRecordModal from '../components/SmartRecordModal';
 
 export default function SettingsScreen() {
-  const { refreshAll, theme, themeMode, toggleTheme, profile, openAccountModal } = useApp();
+  const { refreshAll, theme, themeMode, toggleTheme, hapticsLevel, setHapticsLevel, profile, openAccountModal } = useApp();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -70,6 +71,35 @@ export default function SettingsScreen() {
         }),
       },
     ]);
+  };
+
+  const doSeedDemo = () => {
+    if (!__DEV__) return;
+    run(async () => {
+      await seedDemoTransactions();
+      await refreshAll();
+      Alert.alert('Xong', 'Đã thêm dữ liệu mẫu 2 tháng (chỉ dùng khi test).');
+    });
+  };
+
+  const doClearTransactions = () => {
+    Alert.alert(
+      'Xóa tất cả giao dịch',
+      'Toàn bộ lịch sử giao dịch sẽ bị xóa vĩnh viễn. Danh sách ví, danh mục và cài đặt vẫn được giữ nguyên.',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa tất cả',
+          style: 'destructive',
+          onPress: () =>
+            run(async () => {
+              await clearAllTransactions();
+              await refreshAll();
+              Alert.alert('Đã xóa', 'Đã xóa toàn bộ giao dịch.');
+            }),
+        },
+      ],
+    );
   };
 
   const Divider = () => <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 58 }} />;
@@ -201,7 +231,90 @@ export default function SettingsScreen() {
             </View>
           </TouchableOpacity>
           <Divider />
+          <TouchableOpacity
+            onPress={() => {
+              const order: HapticsLevel[] = ['off', 'light', 'medium', 'heavy'];
+              const next = order[(order.indexOf(hapticsLevel) + 1) % order.length];
+              setHapticsLevel(next);
+            }}
+            activeOpacity={0.65}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingHorizontal: 18,
+              paddingVertical: 16,
+            }}
+          >
+            <Ionicons
+              name="phone-portrait-outline"
+              size={24}
+              color={theme.text}
+              style={{ marginRight: 16 }}
+            />
+            <Text style={{ flex: 1, fontSize: 16, fontWeight: '500', color: theme.text }}>Rung phản hồi</Text>
+            <View
+              style={{
+                backgroundColor: hapticsLevel === 'off' ? theme.cardSoft : theme.primarySoft,
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+                borderRadius: 12,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '700',
+                  color: hapticsLevel === 'off' ? theme.textSecondary : theme.primary,
+                }}
+              >
+                {hapticsLevel === 'off'
+                  ? 'Tắt'
+                  : hapticsLevel === 'light'
+                    ? 'Yếu'
+                    : hapticsLevel === 'medium'
+                      ? 'Vừa'
+                      : 'Mạnh'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+          <Divider />
           <MenuRow icon="cloud-outline" label="Sao lưu & Khôi phục" onPress={() => setBackupOpen(true)} />
+          {__DEV__ && (
+            <>
+              <Divider />
+              <TouchableOpacity
+                onPress={doSeedDemo}
+                activeOpacity={0.65}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingHorizontal: 18,
+                  paddingVertical: 16,
+                }}
+              >
+                <Ionicons name="flask-outline" size={24} color={theme.warning} style={{ marginRight: 16 }} />
+                <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: theme.warning }}>
+                  Thêm dữ liệu test 2 tháng (DEV)
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+          <Divider />
+          <TouchableOpacity
+            onPress={doClearTransactions}
+            activeOpacity={0.65}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingHorizontal: 18,
+              paddingVertical: 16,
+            }}
+          >
+            <Ionicons name="trash-outline" size={24} color={theme.expense} style={{ marginRight: 16 }} />
+            <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: theme.expense }}>
+              Xóa tất cả giao dịch
+            </Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
 

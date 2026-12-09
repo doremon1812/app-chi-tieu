@@ -35,6 +35,12 @@
                                          "photosPermission":  "Cho phép Sổ Chi Tiêu truy cập thư viện ảnh để chọn ảnh đại diện.",
                                          "cameraPermission":  "Cho phép Sổ Chi Tiêu sử dụng camera để chụp ảnh đại diện."
                                      }
+                                 ],
+                                 [
+                                     "expo-location",
+                                     {
+                                         "locationWhenInUsePermission":  "Cho phép Sổ Chi Tiêu lấy vị trí hiện tại để tự động gắn địa điểm vào giao dịch."
+                                     }
                                  ]
                              ],
                  "scheme":  "sochitieu"

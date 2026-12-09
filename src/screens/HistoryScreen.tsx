@@ -4,6 +4,7 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
+  ScrollView,
   Text,
   TouchableOpacity,
   View,
@@ -15,15 +16,39 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { TransactionType, TransactionWithDetails } from '../types';
 import { ThemeColors } from '../constants/theme';
-import { getTransactions } from '../db/database';
+import { TYPE_LABEL } from '../constants/defaults';
+import { getCategoryUsageCounts, getTransactions } from '../db/database';
 import { formatDateSectionHeader, formatVND, getMonthKey, shiftMonthKey } from '../utils/format';
+import { selection } from '../utils/haptics';
 import { duplicateTransaction, removeTransaction } from '../utils/txActions';
 import MonthSelector from '../components/MonthSelector';
 import TransactionItem from '../components/TransactionItem';
 
+type SortMode = 'newest' | 'amount_desc' | 'amount_asc';
+
+const SORT_LABELS: Record<SortMode, string> = {
+  newest: 'Mới nhất',
+  amount_desc: 'Cao → Thấp',
+  amount_asc: 'Thấp → Cao',
+};
+
+const NEXT_SORT: Record<SortMode, SortMode> = {
+  newest: 'amount_desc',
+  amount_desc: 'amount_asc',
+  amount_asc: 'newest',
+};
+
+const TYPE_FILTERS: { key: 'all' | TransactionType; label: string }[] = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'expense', label: TYPE_LABEL.expense },
+  { key: 'income', label: TYPE_LABEL.income },
+  { key: 'transfer', label: TYPE_LABEL.transfer },
+];
+
 interface DayGroup {
   date: string;
   items: TransactionWithDetails[];
+  customTitle?: string;
 }
 
 const PAST_MONTHS = 36;
@@ -49,6 +74,8 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
   onSwipeEnd,
   isActive,
   scrollToTopTrigger,
+  filterCategoryName,
+  sortMode,
 }: {
   width: number;
   webHeight?: number;
@@ -61,6 +88,8 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
   onSwipeEnd: () => void;
   isActive: boolean;
   scrollToTopTrigger: number;
+  filterCategoryName?: string;
+  sortMode: SortMode;
 }) {
   const listRef = useRef<FlatList<DayGroup>>(null);
 
@@ -70,10 +99,16 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
 
   const dayGroups = useMemo<DayGroup[]>(() => {
     if (!txs || txs.length === 0) return [];
+    if (sortMode !== 'newest') {
+      const sorted = [...txs].sort((a, b) =>
+        sortMode === 'amount_desc' ? b.amount - a.amount : a.amount - b.amount,
+      );
+      return [{ date: sortMode, customTitle: `Sắp xếp: ${SORT_LABELS[sortMode]}`, items: sorted }];
+    }
     const m = new Map<string, TransactionWithDetails[]>();
     txs.forEach((t) => m.set(t.date, [...(m.get(t.date) ?? []), t]));
     return Array.from(m.entries()).map(([date, items]) => ({ date, items }));
-  }, [txs]);
+  }, [txs, sortMode]);
 
   return (
     <View
@@ -105,15 +140,21 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
             }}
           >
             <Text style={{ textAlign: 'center', color: theme.text, fontWeight: '700', fontSize: 15 }}>
-              Chưa có giao dịch trong tháng này
+              {filterCategoryName
+                ? `Không có giao dịch "${filterCategoryName}" trong tháng này`
+                : 'Chưa có giao dịch trong tháng này'}
             </Text>
             <Text style={{ textAlign: 'center', color: theme.textSecondary, fontSize: 13, marginTop: 4 }}>
-              Bấm nút + ở giữa bên dưới để ghi chép, hoặc vuốt ngang để xem tháng khác
+              {filterCategoryName
+                ? 'Vuốt ngang để xem tháng khác, hoặc bấm "Bỏ lọc" để xem tất cả giao dịch'
+                : 'Bấm nút + ở giữa bên dưới để ghi chép, hoặc vuốt ngang để xem tháng khác'}
             </Text>
           </View>
         }
         renderItem={({ item: group }) => {
-          const { primary, secondary } = formatDateSectionHeader(group.date);
+          const { primary, secondary } = group.customTitle
+            ? { primary: group.customTitle, secondary: `${group.items.length} giao dịch` }
+            : formatDateSectionHeader(group.date);
           return (
             <View
               style={{
@@ -182,7 +223,7 @@ const MonthHistoryPage = memo(function MonthHistoryPage({
 });
 
 export default function HistoryScreen() {
-  const { selectedMonth, setSelectedMonth, refreshKey, refreshAll, theme, openTxModal } = useApp();
+  const { selectedMonth, setSelectedMonth, refreshKey, refreshAll, theme, openTxModal, categories } = useApp();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const jumpToLatestAt: number | undefined = route.params?.jumpToLatestAt;
@@ -204,19 +245,48 @@ export default function HistoryScreen() {
     return idx >= 0 ? idx : PAST_MONTHS;
   }, [months, filterMonth]);
 
+  const hasInitialFilter =
+    typeof filterAt === 'number' && !!filterCategoryName && !!filterType;
+
   const pagerRef = useRef<FlatList<string>>(null);
   const activeIndexRef = useRef(initialIndex);
   const isUserDraggingRef = useRef(false);
+  const pendingFilterMonthRef = useRef<string | null>(
+    hasInitialFilter && filterMonth && months.includes(filterMonth) ? filterMonth : null,
+  );
   const lastJumpRef = useRef<number | null>(null);
   const lastFilterAtRef = useRef<number | null>(null);
+  const lastFocusFilterAtRef = useRef<number | null>(null);
   const lastResetAtRef = useRef(0);
   const [scrollToTopTrigger, setScrollToTopTrigger] = useState(0);
   const [swipeActive, setSwipeActive] = useState(false);
+  const [sortMode, setSortMode] = useState<SortMode>('newest');
+  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
+  const [catUsage, setCatUsage] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    getCategoryUsageCounts().then((counts) => {
+      if (!cancelled) setCatUsage(counts);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
   const [activeFilter, setActiveFilter] = useState<{
     categoryName: string;
     type: TransactionType;
     color: string;
-  } | null>(null);
+  } | null>(() =>
+    hasInitialFilter
+      ? {
+          categoryName: filterCategoryName,
+          type: filterType,
+          color: filterColor ?? theme.primary,
+        }
+      : null,
+  );
   const [txsByMonth, setTxsByMonth] = useState<Record<string, TransactionWithDetails[]>>({});
 
   const resetToLatest = useCallback(() => {
@@ -238,15 +308,26 @@ export default function HistoryScreen() {
 
   useEffect(() => {
     const unsubFocus = navigation.addListener('focus', () => {
-      const pendingFilterAt = routeParamsRef.current?.filterAt;
-      if (typeof pendingFilterAt === 'number' && pendingFilterAt !== lastFilterAtRef.current) {
+      const navState = navigation.getState?.();
+      const matchedRoute = navState?.routes?.find((r: any) => r.key === route.key);
+      const latestParams = matchedRoute?.params ?? routeParamsRef.current;
+      const pendingFilterAt = latestParams?.filterAt;
+      if (
+        typeof pendingFilterAt === 'number' &&
+        pendingFilterAt !== lastFocusFilterAtRef.current &&
+        latestParams?.filterCategoryName &&
+        latestParams?.filterType
+      ) {
+        lastFocusFilterAtRef.current = pendingFilterAt;
         return;
       }
+      pendingFilterMonthRef.current = null;
       setActiveFilter(null);
       resetToLatest();
     });
     const unsubTabPress = navigation.addListener('tabPress', () => {
       if (navigation.isFocused()) {
+        pendingFilterMonthRef.current = null;
         setActiveFilter(null);
         resetToLatest();
       }
@@ -255,11 +336,12 @@ export default function HistoryScreen() {
       unsubFocus();
       unsubTabPress();
     };
-  }, [navigation, resetToLatest]);
+  }, [navigation, route.key, resetToLatest]);
 
   useEffect(() => {
     if (!jumpToLatestAt || jumpToLatestAt === lastJumpRef.current) return;
     lastJumpRef.current = jumpToLatestAt;
+    pendingFilterMonthRef.current = null;
     setActiveFilter(null);
     resetToLatest();
   }, [jumpToLatestAt, resetToLatest]);
@@ -277,6 +359,7 @@ export default function HistoryScreen() {
       if (targetIdx >= 0) {
         isUserDraggingRef.current = false;
         activeIndexRef.current = targetIdx;
+        pendingFilterMonthRef.current = filterMonth;
         setSelectedMonth(filterMonth);
         pagerRef.current?.scrollToIndex({ index: targetIdx, animated: false });
       }
@@ -317,6 +400,10 @@ export default function HistoryScreen() {
   }, [selectedMonth, refreshKey]);
 
   useEffect(() => {
+    if (pendingFilterMonthRef.current) {
+      if (selectedMonth !== pendingFilterMonthRef.current) return;
+      pendingFilterMonthRef.current = null;
+    }
     const targetIdx = months.indexOf(selectedMonth);
     if (targetIdx < 0) return;
     if (targetIdx !== activeIndexRef.current && !isUserDraggingRef.current) {
@@ -380,15 +467,29 @@ export default function HistoryScreen() {
 
   const filterMonthTxs = useCallback(
     (list: TransactionWithDetails[] | undefined) => {
-      if (!list || !activeFilter) return list;
+      if (!list) return list;
+      if (!activeFilter && typeFilter === 'all') return list;
       return list.filter((tx) => {
-        if (tx.type !== activeFilter.type) return false;
-        const catName = tx.category_name ?? 'Khác';
-        return catName === activeFilter.categoryName;
+        if (activeFilter) {
+          if (tx.type !== activeFilter.type) return false;
+          const catName = tx.category_name ?? 'Chưa phân loại';
+          return catName === activeFilter.categoryName;
+        }
+        if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        return true;
       });
     },
-    [activeFilter],
+    [activeFilter, typeFilter],
   );
+
+  const visibleCategories = useMemo(() => {
+    const base = typeFilter === 'all' ? categories : categories.filter((c) => c.type === typeFilter);
+    return [...base].sort((a, b) => {
+      const diff = (catUsage[b.id] ?? 0) - (catUsage[a.id] ?? 0);
+      if (diff !== 0) return diff;
+      return (a.sort_order ?? a.id) - (b.sort_order ?? b.id);
+    });
+  }, [categories, typeFilter, catUsage]);
 
   const activeFilterTotal = useMemo(() => {
     if (!activeFilter) return 0;
@@ -400,6 +501,175 @@ export default function HistoryScreen() {
     <SafeAreaView style={{ flex: 1, minHeight: 0, backgroundColor: theme.bg }} edges={['top']}>
       <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
         <MonthSelector month={selectedMonth} onChange={setSelectedMonth} />
+
+        {/* Dòng Sort & Lọc nhanh */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6, paddingBottom: 8, alignItems: 'center' }}
+        >
+          <TouchableOpacity
+            onPress={() => {
+              selection();
+              setSortMode((m) => NEXT_SORT[m]);
+            }}
+            activeOpacity={0.7}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: sortMode !== 'newest' ? theme.primarySoft : theme.card,
+              borderColor: sortMode !== 'newest' ? theme.primary : theme.border,
+              borderWidth: 1,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+            }}
+          >
+            <Ionicons
+              name="swap-vertical-outline"
+              size={14}
+              color={sortMode !== 'newest' ? theme.primary : theme.textSecondary}
+            />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '700',
+                color: sortMode !== 'newest' ? theme.primary : theme.text,
+              }}
+            >
+              {SORT_LABELS[sortMode]}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => {
+              selection();
+              setCatPickerOpen((v) => !v);
+            }}
+            activeOpacity={0.7}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: activeFilter || catPickerOpen ? theme.primarySoft : theme.card,
+              borderColor: activeFilter || catPickerOpen ? theme.primary : theme.border,
+              borderWidth: 1,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+            }}
+          >
+            <Ionicons
+              name="funnel-outline"
+              size={13}
+              color={activeFilter || catPickerOpen ? theme.primary : theme.textSecondary}
+            />
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: '700',
+                color: activeFilter || catPickerOpen ? theme.primary : theme.text,
+              }}
+            >
+              Danh mục
+            </Text>
+            <Ionicons
+              name={catPickerOpen ? 'chevron-up' : 'chevron-down'}
+              size={13}
+              color={activeFilter || catPickerOpen ? theme.primary : theme.textSecondary}
+            />
+          </TouchableOpacity>
+
+          {TYPE_FILTERS.map((tf) => {
+            const selected = !activeFilter && typeFilter === tf.key;
+            return (
+              <TouchableOpacity
+                key={tf.key}
+                onPress={() => {
+                  selection();
+                  setActiveFilter(null);
+                  setTypeFilter(tf.key);
+                }}
+                activeOpacity={0.7}
+                style={{
+                  backgroundColor: selected ? theme.primarySoft : theme.card,
+                  borderColor: selected ? theme.primary : theme.border,
+                  borderWidth: 1,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 12,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: selected ? theme.primary : theme.textSecondary,
+                  }}
+                >
+                  {tf.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {catPickerOpen && (
+          <View
+            style={{
+              backgroundColor: theme.card,
+              borderRadius: 16,
+              padding: 8,
+              marginBottom: 8,
+              borderWidth: 1,
+              borderColor: theme.border,
+            }}
+          >
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+              {visibleCategories.map((c) => {
+                const isSelected = activeFilter?.categoryName === c.name && activeFilter?.type === c.type;
+                return (
+                  <View key={c.id} style={{ width: '33.3333%', padding: 3 }}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        selection();
+                        if (isSelected) {
+                          setActiveFilter(null);
+                        } else {
+                          setActiveFilter({ categoryName: c.name, type: c.type, color: c.color });
+                        }
+                        setCatPickerOpen(false);
+                      }}
+                      activeOpacity={0.7}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: 12,
+                        backgroundColor: isSelected ? c.color + '26' : theme.cardSoft,
+                        borderWidth: 1,
+                        borderColor: isSelected ? c.color : theme.border,
+                      }}
+                    >
+                      <Ionicons name={c.icon as any} size={13} color={c.color} />
+                      <Text
+                        style={{ fontSize: 12, fontWeight: '700', color: isSelected ? c.color : theme.text, flexShrink: 1 }}
+                        numberOfLines={1}
+                      >
+                        {c.name}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
         {activeFilter && (
           <View
             style={{
@@ -425,7 +695,7 @@ export default function HistoryScreen() {
                   marginRight: 8,
                 }}
               />
-              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
                 {activeFilter.categoryName}
               </Text>
               <Text
@@ -494,6 +764,8 @@ export default function HistoryScreen() {
             onSwipeEnd={handleSwipeEnd}
             isActive={monthKey === selectedMonth}
             scrollToTopTrigger={monthKey === selectedMonth ? scrollToTopTrigger : 0}
+            filterCategoryName={activeFilter?.categoryName}
+            sortMode={sortMode}
           />
         )}
       />

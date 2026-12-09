@@ -12,19 +12,22 @@ import {
   formatVND, getNowTimeHHMM, getTodayISO, isValidISODate, isValidTimeHHMM, parseAmountInput,
 } from '../utils/format';
 import { parseNotificationText, scanReceiptImageBase64 } from '../utils/txParser';
+import { getCurrentLocation, openInGoogleMaps } from '../utils/location';
 import { notificationSuccess, selection } from '../utils/haptics';
 import { createTransaction, deleteTransaction, updateTransaction } from '../db/database';
 import DateTimePickerOverlay from './DateTimePickerOverlay';
 import KeyboardDoneButton from './KeyboardDoneButton';
+import LocationPickerModal from './LocationPickerModal';
 
 const TYPES: TransactionType[] = ['expense', 'income', 'transfer'];
 const QUICK = [1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000];
 
 export default function TransactionModal() {
-  const { txModal, closeTxModal, wallets, categories, refreshAll, theme } = useApp();
+  const { txModal, closeTxModal, wallets, categories, learnedHints, refreshAll, theme } = useApp();
   const { visible, editing, initialType, prefill } = txModal;
   const typeColor = getTypeColor(theme);
 
+  const [viewMode, setViewMode] = useState(false);
   const [type, setType] = useState<TransactionType>('expense');
   const [amountText, setAmountText] = useState('');
   const [feeText, setFeeText] = useState('');
@@ -34,12 +37,18 @@ export default function TransactionModal() {
   const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayISO());
   const [time, setTime] = useState(getNowTimeHHMM());
+  const [locationName, setLocationName] = useState('');
+  const [locationLat, setLocationLat] = useState<number | null>(null);
+  const [locationLng, setLocationLng] = useState<number | null>(null);
+  const [locating, setLocating] = useState(false);
   const [showPaste, setShowPaste] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pickerStep, setPickerStep] = useState<'date' | 'time' | null>(null);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const amountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const locationTouchedRef = useRef(false);
 
   useEffect(() => {
     if (!visible || editing || prefill) return;
@@ -52,7 +61,10 @@ export default function TransactionModal() {
     setShowPaste(false);
     setPasteText('');
     setPickerStep(null);
+    setMapPickerOpen(false);
+    locationTouchedRef.current = false;
     if (editing) {
+      setViewMode(true);
       setType(editing.type);
       setAmountText(String(editing.amount));
       setFeeText(editing.fee ? String(editing.fee) : '');
@@ -62,7 +74,12 @@ export default function TransactionModal() {
       setNote(editing.note);
       setDate(editing.date);
       setTime(editing.time || getNowTimeHHMM());
+      setLocationName(editing.location_name ?? '');
+      setLocationLat(editing.location_lat ?? null);
+      setLocationLng(editing.location_lng ?? null);
+      setLocating(false);
     } else if (prefill) {
+      setViewMode(false);
       setType(prefill.type);
       setAmountText(prefill.amount ? String(prefill.amount) : '');
       setFeeText('');
@@ -72,7 +89,11 @@ export default function TransactionModal() {
       setNote(prefill.note);
       setDate(prefill.date || getTodayISO());
       setTime(prefill.time || getNowTimeHHMM());
+      setLocationName('');
+      setLocationLat(null);
+      setLocationLng(null);
     } else {
+      setViewMode(false);
       setType(initialType);
       setAmountText('');
       setFeeText('');
@@ -82,11 +103,57 @@ export default function TransactionModal() {
       setNote('');
       setDate(getTodayISO());
       setTime(getNowTimeHHMM());
+      setLocationName('');
+      setLocationLat(null);
+      setLocationLng(null);
     }
   }, [visible, editing, initialType, prefill, wallets]);
 
+  useEffect(() => {
+    if (!visible || editing) {
+      setLocating(false);
+      return;
+    }
+    let cancelled = false;
+    setLocating(true);
+    getCurrentLocation(4500)
+      .then((loc) => {
+        if (cancelled || locationTouchedRef.current || !loc) return;
+        setLocationName(loc.name);
+        setLocationLat(loc.lat);
+        setLocationLng(loc.lng);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLocating(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, editing]);
+
+  const refreshLocation = async () => {
+    if (locating) return;
+    Keyboard.dismiss();
+    selection();
+    locationTouchedRef.current = false;
+    setLocating(true);
+    try {
+      const loc = await getCurrentLocation(6000);
+      if (loc && !locationTouchedRef.current) {
+        setLocationName(loc.name);
+        setLocationLat(loc.lat);
+        setLocationLng(loc.lng);
+      }
+    } catch {
+      // ignore location errors
+    } finally {
+      setLocating(false);
+    }
+  };
+
   const applyParsedResult = (rawText: string) => {
-    const p = parseNotificationText(rawText, wallets, categories);
+    const p = parseNotificationText(rawText, wallets, categories, { learnedHints });
     setType(p.type);
     if (p.amount) setAmountText(String(p.amount));
     if (p.wallet_id != null) setWalletId(p.wallet_id);
@@ -197,6 +264,9 @@ export default function TransactionModal() {
       note: note.trim(),
       date,
       time: finalTime,
+      location_name: locationName.trim(),
+      location_lat: locationLat,
+      location_lng: locationLng,
     };
     try {
       if (editing) await updateTransaction(editing.id, payload);
@@ -225,6 +295,23 @@ export default function TransactionModal() {
   };
 
   const accent = typeColor[type];
+  const isViewMode = Boolean(editing && viewMode);
+
+  const editingWallet = useMemo(
+    () => (editing ? wallets.find((w) => w.id === editing.wallet_id) ?? null : null),
+    [editing, wallets],
+  );
+  const editingToWallet = useMemo(
+    () => (editing && editing.to_wallet_id != null ? wallets.find((w) => w.id === editing.to_wallet_id) ?? null : null),
+    [editing, wallets],
+  );
+  const editingCategory = useMemo(
+    () => (editing && editing.category_id != null ? categories.find((c) => c.id === editing.category_id) ?? null : null),
+    [editing, categories],
+  );
+
+  const hasEditableLocation =
+    (locationLat != null && locationLng != null) || locationName.trim().length > 0;
 
   const WalletPicker = ({ value, onChange, exclude }: { value: number | null; onChange: (id: number) => void; exclude?: number | null }) => {
     const list = wallets.filter((w) => w.id !== exclude);
@@ -288,10 +375,25 @@ export default function TransactionModal() {
             hitSlop={12}
             style={{ backgroundColor: theme.cardSoft, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 14 }}
           >
-            <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '700' }}>Hủy</Text>
+            <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '700' }}>
+              {isViewMode ? 'Đóng' : 'Hủy'}
+            </Text>
           </TouchableOpacity>
-          <Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>{editing ? 'Sửa giao dịch' : 'Giao dịch mới'}</Text>
-          {editing ? (
+          <Text style={{ fontWeight: '800', fontSize: 17, color: theme.text }}>
+            {isViewMode ? 'Chi tiết giao dịch' : editing ? 'Sửa giao dịch' : 'Giao dịch mới'}
+          </Text>
+          {isViewMode ? (
+            <TouchableOpacity
+              onPress={() => {
+                selection();
+                setViewMode(false);
+              }}
+              hitSlop={12}
+              style={{ backgroundColor: theme.primary, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 14 }}
+            >
+              <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>Chỉnh sửa</Text>
+            </TouchableOpacity>
+          ) : editing ? (
             <TouchableOpacity
               onPress={() => {
                 Keyboard.dismiss();
@@ -325,6 +427,322 @@ export default function TransactionModal() {
           )}
         </View>
 
+        {isViewMode && editing ? (
+          (() => {
+            const viewAccent = typeColor[editing.type];
+            const amountPrefix = editing.type === 'expense' ? '-' : editing.type === 'income' ? '+' : '';
+            const formattedDate = isValidISODate(editing.date)
+              ? editing.date.split('-').reverse().join('/')
+              : editing.date;
+            const formattedDateTime = `${editing.time || '--:--'}, ${formattedDate}`;
+            const hasCoords = editing.location_lat != null && editing.location_lng != null;
+            const trimmedLocation = editing.location_name?.trim() || '';
+            const hasLocation = hasCoords || trimmedLocation.length > 0;
+            const displayLocation =
+              trimmedLocation ||
+              (hasCoords ? `${editing.location_lat!.toFixed(5)}, ${editing.location_lng!.toFixed(5)}` : 'Chưa có vị trí');
+            const trimmedNote = editing.note?.trim() || '';
+            const dividerStyle = { height: 1, backgroundColor: theme.border, marginLeft: 62 };
+
+            return (
+              <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4 }}>
+                <View
+                  style={{
+                    backgroundColor: theme.card,
+                    borderRadius: 22,
+                    paddingVertical: 22,
+                    paddingHorizontal: 18,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    marginBottom: 14,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      backgroundColor: viewAccent + '1A',
+                      paddingHorizontal: 14,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: viewAccent + '33',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: viewAccent,
+                        marginRight: 7,
+                      }}
+                    />
+                    <Text style={{ color: viewAccent, fontWeight: '700', fontSize: 13 }}>
+                      {TYPE_LABEL[editing.type]}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      marginTop: 12,
+                      fontSize: 32,
+                      fontWeight: '800',
+                      color: viewAccent,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {amountPrefix}{formatVND(editing.amount)}
+                  </Text>
+                </View>
+
+                <View
+                  style={{
+                    backgroundColor: theme.card,
+                    borderRadius: 20,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {/* Ví / Tài khoản */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}>
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 11,
+                        backgroundColor: (editingWallet?.color || theme.primary) + '20',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12,
+                      }}
+                    >
+                      <Ionicons
+                        name={(editingWallet?.icon || 'wallet-outline') as any}
+                        size={18}
+                        color={editingWallet?.color || theme.primary}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>
+                        {editing.type === 'transfer' ? 'Chuyển ví' : 'Ví / Tài khoản'}
+                      </Text>
+                      <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text, marginTop: 2 }}>
+                        {editing.type === 'transfer'
+                          ? `${editingWallet?.name ?? '—'} → ${editingToWallet?.name ?? '—'}`
+                          : editingWallet?.name ?? '—'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Phí chuyển (nếu có) */}
+                  {editing.type === 'transfer' && editing.fee > 0 && (
+                    <>
+                      <View style={dividerStyle} />
+                      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}>
+                        <View
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 11,
+                            backgroundColor: theme.warning + '20',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginRight: 12,
+                          }}
+                        >
+                          <Ionicons name="cash-outline" size={18} color={theme.warning} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Phí chuyển</Text>
+                          <Text
+                            style={{
+                              fontSize: 15,
+                              fontWeight: '700',
+                              color: theme.text,
+                              marginTop: 2,
+                              fontVariant: ['tabular-nums'],
+                            }}
+                          >
+                            {formatVND(editing.fee)}
+                          </Text>
+                        </View>
+                      </View>
+                    </>
+                  )}
+
+                  {/* Danh mục */}
+                  <View style={dividerStyle} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}>
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 11,
+                        backgroundColor: (editingCategory?.color || theme.textSecondary) + '20',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12,
+                      }}
+                    >
+                      <Ionicons
+                        name={(editingCategory?.icon || 'pricetag-outline') as any}
+                        size={18}
+                        color={editingCategory?.color || theme.textSecondary}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Danh mục</Text>
+                      <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text, marginTop: 2 }}>
+                        {editingCategory?.name ?? 'Chưa phân loại'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Thời gian */}
+                  <View style={dividerStyle} />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}>
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 11,
+                        backgroundColor: viewAccent + '1E',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12,
+                      }}
+                    >
+                      <Ionicons name="calendar-outline" size={18} color={viewAccent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Thời gian</Text>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '700',
+                          color: theme.text,
+                          marginTop: 2,
+                          fontVariant: ['tabular-nums'],
+                        }}
+                      >
+                        {formattedDateTime}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Vị trí */}
+                  <View style={dividerStyle} />
+                  {hasLocation ? (
+                    <TouchableOpacity
+                      onPress={() => openInGoogleMaps(editing.location_lat, editing.location_lng, editing.location_name)}
+                      activeOpacity={0.7}
+                      style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}
+                    >
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 11,
+                          backgroundColor: theme.primarySoft,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}
+                      >
+                        <Ionicons name="location-outline" size={18} color={theme.primary} />
+                      </View>
+                      <View style={{ flex: 1, marginRight: 10 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Vị trí</Text>
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text, marginTop: 2 }} numberOfLines={2}>
+                          {displayLocation}
+                        </Text>
+                      </View>
+                      <View
+                        style={{
+                          backgroundColor: theme.primarySoft,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                        }}
+                      >
+                        <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>Google Maps ↗</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 }}>
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 11,
+                          backgroundColor: theme.cardSoft,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}
+                      >
+                        <Ionicons name="location-outline" size={18} color={theme.textSecondary} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Vị trí</Text>
+                        <Text style={{ fontSize: 14, fontWeight: '500', color: theme.textSecondary, marginTop: 2 }}>
+                          Chưa có vị trí
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Ghi chú */}
+                  {trimmedNote.length > 0 && (
+                    <>
+                      <View style={dividerStyle} />
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, paddingVertical: 14 }}>
+                        <View
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 11,
+                            backgroundColor: theme.cardSoft,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginRight: 12,
+                            marginTop: 1,
+                          }}
+                        >
+                          <Ionicons name="document-text-outline" size={18} color={theme.textSecondary} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: theme.textSecondary }}>Ghi chú</Text>
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: theme.text, marginTop: 2, lineHeight: 21 }}>
+                            {trimmedNote}
+                          </Text>
+                        </View>
+                      </View>
+                    </>
+                  )}
+                </View>
+
+                <TouchableOpacity
+                  onPress={remove}
+                  activeOpacity={0.7}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingVertical: 14,
+                    marginTop: 18,
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={17} color={theme.expense} style={{ marginRight: 6 }} />
+                  <Text style={{ color: theme.expense, fontWeight: '700', fontSize: 14 }}>Xóa giao dịch</Text>
+                </TouchableOpacity>
+                <View style={{ height: 48 }} />
+              </ScrollView>
+            );
+          })()
+        ) : (
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={{ padding: 16, paddingTop: 0 }}
@@ -558,6 +976,78 @@ export default function TransactionModal() {
             </View>
           </TouchableOpacity>
 
+          <Text style={label}>VỊ TRÍ</Text>
+          <TouchableOpacity
+            onPress={() => {
+              Keyboard.dismiss();
+              setMapPickerOpen(true);
+            }}
+            activeOpacity={0.75}
+            style={[
+              input,
+              {
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingVertical: 11,
+                paddingHorizontal: 12,
+              },
+            ]}
+          >
+            <Ionicons name="location-outline" size={20} color={theme.primary} style={{ marginRight: 10 }} />
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <Text
+                style={{
+                  fontSize: 15,
+                  fontWeight: locationName ? '600' : '500',
+                  color: locationName ? theme.text : theme.textSecondary,
+                }}
+                numberOfLines={2}
+              >
+                {locationName || (locating ? 'Đang lấy vị trí hiện tại...' : 'Chọn vị trí trên bản đồ')}
+              </Text>
+              <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '600', marginTop: 2 }}>
+                Chạm để chọn trên bản đồ
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {locationName.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => {
+                    locationTouchedRef.current = true;
+                    setLocationName('');
+                    setLocationLat(null);
+                    setLocationLng(null);
+                  }}
+                  hitSlop={8}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="close-circle" size={19} color={theme.textSecondary} />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={refreshLocation}
+                disabled={locating}
+                hitSlop={8}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  backgroundColor: theme.cardSoft,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginLeft: 4,
+                }}
+              >
+                {locating ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <Ionicons name="locate-outline" size={18} color={theme.primary} />
+                )}
+              </TouchableOpacity>
+              <Ionicons name="chevron-forward" size={18} color={theme.textSecondary} style={{ marginLeft: 4 }} />
+            </View>
+          </TouchableOpacity>
+
           <Text style={label}>GHI CHÚ</Text>
           <TextInput
             value={note}
@@ -578,24 +1068,43 @@ export default function TransactionModal() {
           )}
           <View style={{ height: 96 }} />
         </ScrollView>
-        <DateTimePickerOverlay
-          visible={pickerStep !== null}
-          initialStep={pickerStep ?? 'date'}
-          date={date}
-          time={time || getNowTimeHHMM()}
-          accent={accent}
-          onCancel={() => {
-            Keyboard.dismiss();
-            setPickerStep(null);
-          }}
-          onConfirm={(nextDate, nextTime) => {
-            Keyboard.dismiss();
-            setDate(nextDate);
-            setTime(nextTime);
-            setPickerStep(null);
-          }}
-        />
-        <KeyboardDoneButton accentColor={accent} />
+        )}
+        {!isViewMode && (
+          <>
+            <DateTimePickerOverlay
+              visible={pickerStep !== null}
+              initialStep={pickerStep ?? 'date'}
+              date={date}
+              time={time || getNowTimeHHMM()}
+              accent={accent}
+              onCancel={() => {
+                Keyboard.dismiss();
+                setPickerStep(null);
+              }}
+              onConfirm={(nextDate, nextTime) => {
+                Keyboard.dismiss();
+                setDate(nextDate);
+                setTime(nextTime);
+                setPickerStep(null);
+              }}
+            />
+            <LocationPickerModal
+              visible={mapPickerOpen}
+              initialLat={locationLat}
+              initialLng={locationLng}
+              initialName={locationName}
+              onClose={() => setMapPickerOpen(false)}
+              onConfirm={(loc) => {
+                locationTouchedRef.current = true;
+                setLocationName(loc.name);
+                setLocationLat(loc.lat);
+                setLocationLng(loc.lng);
+                setMapPickerOpen(false);
+              }}
+            />
+            <KeyboardDoneButton accentColor={accent} />
+          </>
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );

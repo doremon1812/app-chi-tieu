@@ -1,4 +1,4 @@
-import { Category, TransactionType, WalletWithBalance } from '../types';
+import { Category, LearnedCategoryHint, TransactionType, WalletWithBalance } from '../types';
 import { getNowTimeHHMM, getTodayISO, isValidISODate, isValidTimeHHMM } from './format';
 
 export interface ParsedTx {
@@ -15,6 +15,7 @@ const INCOME_KEYWORDS = [
   'nhận tiền', 'nhận được', 'vừa nhận', 'tiền vào', 'cộng tiền', 'được cộng',
   'hoàn tiền', 'lương', 'thưởng', 'nạp tiền thành công', 'chuyển đến bạn',
   'về túi thần tài', 'về ví momo', 'về ví của bạn',
+  'tiền lời', 'tien loi', 'lợi nhuận thực nhận', 'loi nhuan thuc nhan',
   'credited', 'received', 'refund',
 ];
 
@@ -30,6 +31,8 @@ const BANK_ALIASES: { keywords: string[]; walletMatch: string[]; fallbackType: '
       'momo', 'mo mo', 'momoqr', 'túi thần tài', 'tui than tai', 'ví trả sau', 'vi tra sau',
       'thưởng xu', 'thuong xu', 'trúng xu', 'trung xu', 'quá trình giao dịch', 'qua trinh giao dich',
       'chia tiền', 'chia tien', 'rút về ví', 'rut ve vi', 'chuyển thêm', 'giao dịch hoàn thành chỉ trong',
+      'cách tính tiền lời', 'cach tinh tien loi', 'lợi nhuận thực nhận', 'loi nhuan thuc nhan',
+      'lợi nhuận trước thuế', 'loi nhuan truoc thue', 'yêu cầu hỗ trợ', 'yeu cau ho tro',
     ],
     walletMatch: ['momo'],
     fallbackType: 'ewallet',
@@ -84,9 +87,9 @@ const CATEGORY_HINTS: { categoryNames: string[]; keywords: string[] }[] = [
   },
 ];
 
-const IGNORE_IMMEDIATE_PREFIX_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số dư cuối|so du cuoi|số dư khả dụng|so du kha dung|số dư ví|so du vi|số dư|so du|sd|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|nhận đến|nhan den|tk|stk|tài khoản thanh toán|tai khoan thanh toan|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|mã tham chiếu|ma tham chieu|ref|sđt|sdt|số điện thoại|so dien thoai|phí giao dịch|phi giao dich|phí chuyển|phi chuyen|phí dịch vụ|phi dich vu|phí|phi|fee|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi|trả lại|tra lai|#)(?=$|[^a-zA-ZÀ-ỹ])[^0-9\n]{0,24}$/i;
+const IGNORE_IMMEDIATE_PREFIX_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số dư cuối|so du cuoi|số dư khả dụng|so du kha dung|số dư ví|so du vi|số dư|so du|sd|còn lại|con lai|balance|khả dụng|kha dung|tổng chi|tong chi|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|nhận đến|nhan den|tk|stk|tài khoản thanh toán|tai khoan thanh toan|tài khoản|tai khoan|số tk|so tk|mã gd|ma gd|mã giao dịch|ma giao dich|mã tham chiếu|ma tham chieu|ref|sđt|sdt|số điện thoại|so dien thoai|phí giao dịch|phi giao dich|phí chuyển|phi chuyen|phí dịch vụ|phi dich vu|phí|phi|fee|thuế|thue|lợi nhuận trước thuế|loi nhuan truoc thue|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi|trả lại|tra lai|#)(?=$|[^a-zA-ZÀ-ỹ])[^0-9\n]{0,24}$/i;
 
-const IGNORE_PROMO_OR_WIDGET_LINE_RE = /(?:^|[^a-zA-ZÀ-ỹ])(hoàn ngay|hoan ngay|hoàn đến|hoan den|hoàn tối đa|hoan toi da|nhận ngay|nhan ngay|nhận đến|nhan den|ưu đãi|uu dai|giảm ngay|giam ngay|giảm đến|giam den|giảm tối đa|giam toi da|giảm|giam|voucher|khuyến mãi|khuyen mai|lì xì|li xi|rinh ngay|rinh|trúng thưởng|trung thuong|trúng ngay|trung ngay|trúng|trung|chỉ từ|chi tu|lên đến|len den|tối đa|toi da|cho đơn|cho don|đơn từ|don tu|tặng ngay|tang ngay|tặng đến|tang den|quà tặng|qua tang|nhận quà|nhan qua|giới thiệu bạn|gioi thieu ban|điểm tin cậy|diem tin cay|momo xu|xu|heo vàng|heo vang|thẻ quà|the qua|mã giảm|ma giam|tiết kiệm|tiet kiem|ví trả sau|vi tra sau|túi thần tài|tui than tai|sinh lời|sinh loi|lãi suất|lai suat|tiền lời|tien loi|tích lũy|tich luy|đầu tư|dau tu|vay nhanh|fastmoney|trả góp|tra gop|tổng chi|tong chi|chi tiêu tháng|chi tieu thang|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|ngân sách|ngan sach|đã chi|da chi|so với tháng|so voi thang|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi)(?=$|[^a-zA-ZÀ-ỹ])/i;
+const IGNORE_PROMO_OR_WIDGET_LINE_RE = /(?:^|[^a-zA-ZÀ-ỹ])(hoàn ngay|hoan ngay|hoàn đến|hoan den|hoàn tối đa|hoan toi da|nhận ngay|nhan ngay|nhận đến|nhan den|ưu đãi|uu dai|giảm ngay|giam ngay|giảm đến|giam den|giảm tối đa|giam toi da|giảm|giam|voucher|khuyến mãi|khuyen mai|lì xì|li xi|rinh ngay|rinh|trúng thưởng|trung thuong|trúng ngay|trung ngay|trúng|trung|chỉ từ|chi tu|lên đến|len den|tối đa|toi da|cho đơn|cho don|đơn từ|don tu|tặng ngay|tang ngay|tặng đến|tang den|quà tặng|qua tang|nhận quà|nhan qua|giới thiệu bạn|gioi thieu ban|điểm tin cậy|diem tin cay|momo xu|xu|heo vàng|heo vang|thẻ quà|the qua|mã giảm|ma giam|tiết kiệm|tiet kiem|ví trả sau|vi tra sau|túi thần tài|tui than tai|sinh lời|sinh loi|lãi suất|lai suat|tích lũy|tich luy|đầu tư|dau tu|vay nhanh|fastmoney|trả góp|tra gop|tổng chi|tong chi|chi tiêu tháng|chi tieu thang|cùng kỳ|cung ky|chi cho danh mục|chi cho danh muc|ngân sách|ngan sach|đã chi|da chi|so với tháng|so voi thang|hạn mức|han muc|tiền khách đưa|tien khach dua|khách đưa|khach dua|tiền thừa|tien thua|tiền thối|tien thoi)(?=$|[^a-zA-ZÀ-ỹ])/i;
 
 const IGNORE_AFTER_IN_LINE_RE = /^\s*(?:\/\s*(?:tháng|thang|năm|nam|ngày|ngay|lần|lan|đơn|don|giao dịch|gd|người|nguoi)|(?:cho đơn|cho don|đơn từ|don tu|voucher|ưu đãi|uu dai|lì xì|li xi|momo xu|heo vàng|điểm tin cậy|tiền thưởng|quà tặng)(?=$|[^a-zA-ZÀ-ỹ]))/i;
 
@@ -96,7 +99,7 @@ const RECEIPT_SCREEN_RE = /(giao dịch thành công|chuyển tiền thành côn
 
 const TX_TOTAL_LABEL_RE = /(?:^|[^a-zA-ZÀ-ỹ])(tổng\s*cộng|tong\s*cong|tổng\s*thanh\s*toán|tong\s*thanh\s*toan|tổng\s*tiền|tong\s*tien|thành\s*tiền|thanh\s*tien|tổng\s*hóa\s*đơn|tong\s*hoa\s*don|grand\s*total|total\s*amount|total)(?=$|[^a-zA-ZÀ-ỹ])(?![^0-9\n]{0,16}(?:hoàn|hoan|thưởng|thuong|ưu đãi|uu dai|giảm|giam|chi|tiết kiệm|tiet kiem|tích lũy|tich luy|lời|loi|lãi|lai|hạn mức|han muc|khách đưa|khach dua))[^0-9\n]{0,20}$/i;
 
-const TX_AMOUNT_LABEL_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số\s*tiền(?:\s*(?:giao\s*dịch|giao\s*dich|gd|chuyển|chuyen|thanh\s*toán|thanh\s*toan))?|so\s*tien(?:\s*(?:giao\s*dich|gd|chuyen|thanh\s*toan))?)(?=$|[^a-zA-ZÀ-ỹ])(?![^0-9\n]{0,16}(?:hoàn|hoan|thưởng|thuong|giảm|giam|tối thiểu|toi thieu|tối đa|toi da|còn lại|con lai))[^0-9\n]{0,16}$/i;
+const TX_AMOUNT_LABEL_RE = /(?:^|[^a-zA-ZÀ-ỹ])(số\s*tiền(?:\s*(?:giao\s*dịch|giao\s*dich|gd|chuyển|chuyen|thanh\s*toán|thanh\s*toan))?|so\s*tien(?:\s*(?:giao\s*dich|gd|chuyen|thanh\s*toan))?|lợi\s*nhuận\s*thực\s*nhận|loi\s*nhuan\s*thuc\s*nhan)(?=$|[^a-zA-ZÀ-ỹ])(?![^0-9\n]{0,16}(?:hoàn|hoan|thưởng|thuong|giảm|giam|tối thiểu|toi thieu|tối đa|toi da|còn lại|con lai))[^0-9\n]{0,16}$/i;
 
 const TX_STATUS_HEADER_RE = /(?:giao dịch|chuyển tiền|chuyển khoản|thanh toán|nhận tiền|nạp tiền|rút tiền)\s*thành công|chi tiết giao dịch|biên lai giao dịch/i;
 
@@ -265,14 +268,14 @@ export function extractAmountAndSign(rawText: string): { amount: number | null; 
 
   let m: RegExpExecArray | null;
 
-  // 1. Số tiền có dấu +/- VÀ có đơn vị tiền (VD: -55.000đ, +15,000,000 VND)
-  const signedCurrencyRe = /([+\-−–—])\s*([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
+  // 1. Số tiền có dấu +/- VÀ có đơn vị tiền (VD: -55.000đ, +230đ, +15,000,000 VND)
+  const signedCurrencyRe = /([+\-−–—])\s*([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d*)\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
   while ((m = signedCurrencyRe.exec(text)) !== null) {
     addCandidate(m[2], m[1] === '+' ? '+' : '-', m.index, m.index + m[0].length, 60, true);
   }
 
-  // 2. Số tiền có đơn vị tiền đ / ₫ / VND / VNĐ (VD: biên lai MoMo "55.000 đ")
-  const currencyRe = /([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d{3,})\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
+  // 2. Số tiền có đơn vị tiền đ / ₫ / VND / VNĐ (VD: biên lai MoMo "55.000 đ", "230đ")
+  const currencyRe = /([1-9]\d{0,2}(?:[., ]\d{3})+|[1-9]\d*)\s*(?:vnđ|vnd|đ|₫)(?![a-zA-ZÀ-ỹ])/gi;
   while ((m = currencyRe.exec(text)) !== null) {
     addCandidate(m[1], null, m.index, m.index + m[0].length, 45, true);
   }
@@ -334,8 +337,46 @@ function detectWalletId(lower: string, wallets: WalletWithBalance[]): number | n
   return wallets[0].id;
 }
 
-function detectCategoryId(lower: string, type: TransactionType, categories: Category[]): number | null {
+function detectCategoryId(
+  lower: string,
+  type: TransactionType,
+  categories: Category[],
+  note?: string,
+  learnedHints?: LearnedCategoryHint[],
+): number | null {
   const scoped = categories.filter((c) => c.type === type);
+
+  // 0. Ưu tiên cao nhất: học từ các giao dịch trước đây của người dùng
+  if (learnedHints && learnedHints.length > 0) {
+    const validHints = learnedHints.filter(
+      (h) => h.type === type && scoped.some((c) => c.id === h.category_id),
+    );
+    const noteNorm = note?.trim().toLowerCase() ?? '';
+
+    if (noteNorm) {
+      const exact = validHints.find((h) => h.note.trim().toLowerCase() === noteNorm);
+      if (exact) return exact.category_id;
+    }
+
+    let bestCategoryId: number | null = null;
+    let bestScore = -1;
+    for (const h of validHints) {
+      const hintNote = h.note.trim().toLowerCase();
+      if (hintNote.length < 3) continue;
+      const matchesNote =
+        Boolean(noteNorm) &&
+        (noteNorm.includes(hintNote) || (noteNorm.length >= 3 && hintNote.includes(noteNorm)));
+      const matchesLower = lower.includes(hintNote);
+      if (matchesNote || matchesLower) {
+        const score = h.count * 10 + hintNote.length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCategoryId = h.category_id;
+        }
+      }
+    }
+    if (bestCategoryId != null) return bestCategoryId;
+  }
 
   // 1. Khớp trực tiếp tên danh mục hiển thị trên màn hình (VD: MoMo hiện "Giải trí", "Ăn uống")
   for (const c of scoped) {
@@ -361,6 +402,8 @@ function isBoilerplateLine(line: string): boolean {
   if (/^\d{1,3}%?$/.test(line)) return true; // % pin: 85, 84%
   if (/^#?\d[\d\s-]{5,}$/.test(line)) return true; // mã đơn hàng / mã GD toàn số
   if (/^(mobifone|viettel|vinaphone|vietnamobile|itelecom|wintel|lte|4g|5g|wifi)$/i.test(line)) return true;
+  if (line.length <= 18 && /(?:^|[^a-zA-ZÀ-ỹ])(5g|4g|3g|lte|wi-?fi)(?=$|[^a-zA-ZÀ-ỹ])/i.test(line)) return true; // status bar: "•ll 5G", "••• 4G 77"
+  if (/^ăn uống\s*&\s*mua/i.test(line)) return true; // nhãn banner ưu đãi MoMo bị ngắt dòng
   if (/^[+\-−–—]?\s*[\d., ]+\s*(đ|₫|vnd|vnđ|xu)$/i.test(line)) return true;
   if (/người theo dõi$/i.test(line)) return true;
   if (/^\*?tiền từ túi thần tài/i.test(line)) return true;
@@ -415,6 +458,13 @@ function extractNote(rawText: string): string {
   );
   if (momoAction && momoAction[0]) {
     const cleaned = cleanNoteText(momoAction[0]);
+    if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
+  }
+
+  // 4b. Màn hình "Giao dịch thành công" MoMo: tên cửa hàng nằm ngay sau dòng "Mã giao dịch: #..." (VD: "7-ELEVEN")
+  const afterMaGd = normalized.match(/(?:mã giao dịch|ma giao dich|mã gd|ma gd)[^\n]*\n\s*([^\n]{2,60})/i);
+  if (afterMaGd && afterMaGd[1]) {
+    const cleaned = cleanNoteText(afterMaGd[1]);
     if (cleaned && !isBoilerplateLine(cleaned)) return cleaned;
   }
 
@@ -481,7 +531,7 @@ export function parseNotificationText(
   rawText: string,
   wallets: WalletWithBalance[],
   categories: Category[],
-  hints?: { appName?: string; walletName?: string },
+  hints?: { appName?: string; walletName?: string; learnedHints?: LearnedCategoryHint[] },
 ): ParsedTx {
   const clean = rawText.trim();
   const lower = clean.toLowerCase();
@@ -491,7 +541,7 @@ export function parseNotificationText(
   const nonPromoLower = clean
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .filter((l) => TX_AMOUNT_LABEL_RE.test(l) || !IGNORE_PROMO_OR_WIDGET_LINE_RE.test(l))
+    .filter((l) => !/^ăn uống\s*&\s*mua/i.test(l.trim()) && (TX_AMOUNT_LABEL_RE.test(l) || !IGNORE_PROMO_OR_WIDGET_LINE_RE.test(l)))
     .join('\n')
     .toLowerCase();
 
@@ -526,12 +576,14 @@ export function parseNotificationText(
     walletId = detectWalletId(lower, wallets);
   }
 
+  const extractedNote = extractNote(clean);
+
   return {
     type,
     amount,
     wallet_id: walletId,
-    category_id: detectCategoryId(nonPromoLower, type, categories),
-    note: extractNote(clean),
+    category_id: detectCategoryId(nonPromoLower, type, categories, extractedNote, hints?.learnedHints),
+    note: extractedNote,
     date,
     time,
   };
@@ -608,6 +660,7 @@ export function parseApplePayPayload(
   ap: ApplePayDeepLink,
   wallets: WalletWithBalance[],
   categories: Category[],
+  learnedHints?: LearnedCategoryHint[],
 ): ParsedTx {
   const amount = parseApplePayAmount(ap.amountRaw);
   const cardLower = ap.card.toLowerCase();
@@ -631,11 +684,11 @@ export function parseApplePayPayload(
     walletId = fallback?.id ?? null;
   }
 
-  // 2. Đoán danh mục từ tên cửa hàng / điểm bán hàng
-  const categoryId = detectCategoryId(merchantLower, 'expense', categories);
-
-  // 3. Ghi chú gọn đẹp
+  // 2. Ghi chú gọn đẹp
   const note = (ap.merchant || ap.name || 'Apple Pay').slice(0, 70);
+
+  // 3. Đoán danh mục từ tên cửa hàng / điểm bán hàng (ưu tiên lịch sử đã học)
+  const categoryId = detectCategoryId(merchantLower, 'expense', categories, note, learnedHints);
 
   return {
     type: 'expense',

@@ -1,6 +1,7 @@
 export type WalletType = 'cash' | 'bank' | 'ewallet' | 'credit' | 'savings';
 export type TransactionType = 'expense' | 'income' | 'transfer';
 export type ChartPeriodMode = 'day' | 'week' | 'month';
+export type HapticsLevel = 'off' | 'light' | 'medium' | 'heavy';
 
 export interface Wallet {
   id: number;
@@ -33,6 +34,9 @@ export interface Transaction {
   note: string;
   date: string; // YYYY-MM-DD
   time?: string; // HH:MM
+  location_name?: string;
+  location_lat?: number | null;
+  location_lng?: number | null;
 }
 export interface TransactionWithDetails extends Transaction {
   wallet_name: string;
@@ -78,4 +82,11 @@ export interface UserProfile {
   avatarUri: string | null;
   avatarIcon: string;
   avatarColor: string;
+}
+
+export interface LearnedCategoryHint {
+  note: string;
+  type: TransactionType;
+  category_id: number;
+  count: number;
 }

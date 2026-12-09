@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -8,13 +8,12 @@ import { MonthlySummary, TransactionWithDetails } from '../types';
 import { getMonthlySummary, getTransactions } from '../db/database';
 import { formatVND, getMonthKey, shiftMonthKey } from '../utils/format';
 import { selection } from '../utils/haptics';
-import { duplicateTransaction, removeTransaction } from '../utils/txActions';
 import TransactionItem from '../components/TransactionItem';
 
 const MASKED_AMOUNT = '•••••••• ₫';
 
 export default function HomeScreen() {
-  const { wallets, selectedMonth, setSelectedMonth, refreshKey, refreshAll, theme, themeMode, openTxModal, profile, openAccountModal, hideBalance, toggleHideBalance } = useApp();
+  const { wallets, selectedMonth, setSelectedMonth, refreshKey, theme, themeMode, openTxModal, profile, openAccountModal, hideBalance, toggleHideBalance } = useApp();
   const navigation = useNavigation<any>();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
@@ -60,22 +59,6 @@ export default function HomeScreen() {
     });
     return () => { cancelled = true; };
   }, [refreshKey]);
-
-  const handleDuplicate = useCallback(
-    async (tx: TransactionWithDetails) => {
-      await duplicateTransaction(tx);
-      await refreshAll();
-    },
-    [refreshAll],
-  );
-
-  const handleDelete = useCallback(
-    async (tx: TransactionWithDetails) => {
-      await removeTransaction(tx);
-      await refreshAll();
-    },
-    [refreshAll],
-  );
 
   const total = wallets.reduce((s, w) => s + w.balance, 0);
 
@@ -291,8 +274,6 @@ export default function HomeScreen() {
                   <TransactionItem
                     tx={tx}
                     onPress={() => openTxModal({ editing: tx })}
-                    onDuplicate={handleDuplicate}
-                    onDelete={handleDelete}
                   />
                 </View>
               ))

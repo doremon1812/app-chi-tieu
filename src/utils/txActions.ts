@@ -14,6 +14,9 @@ export async function duplicateTransaction(tx: TransactionWithDetails): Promise<
     note: tx.note ?? '',
     date: getTodayISO(),
     time: getNowTimeHHMM(),
+    location_name: tx.location_name ?? '',
+    location_lat: tx.location_lat ?? null,
+    location_lng: tx.location_lng ?? null,
   });
   notificationSuccess();
 }

@@ -23,7 +23,8 @@ export interface TransactionItemProps {
   onSwipeEnd?: () => void;
 }
 
-const ACTION_WIDTH = 88;
+const ACTION_WIDTH = 90;
+const ACTION_BUTTON_WIDTH = 76;
 const OPEN_THRESHOLD = 44;
 const MAX_RIGHT_DX = 110;
 const MIN_LEFT_DX = -110;
@@ -349,12 +350,16 @@ const SwipeableTransactionItem = memo(function SwipeableTransactionItem({
       onAccessibilityAction={handleAccessibilityAction}
     >
       {onDuplicate && (
-        <View style={[styles.leftBackdrop, { backgroundColor: theme.primary }]}>
+        <View style={styles.leftBackdrop}>
           <Pressable
             onPress={triggerDuplicate}
             accessibilityRole="button"
             accessibilityLabel="Nhân đôi giao dịch"
-            style={({ pressed }) => [styles.actionButton, pressed && styles.actionPressed]}
+            style={({ pressed }) => [
+              styles.actionButton,
+              { backgroundColor: theme.primary },
+              pressed && styles.actionPressed,
+            ]}
           >
             <Ionicons name="copy-outline" size={20} color="#fff" />
             <Text style={styles.actionText}>Nhân đôi</Text>
@@ -363,12 +368,16 @@ const SwipeableTransactionItem = memo(function SwipeableTransactionItem({
       )}
 
       {onDelete && (
-        <View style={[styles.rightBackdrop, { backgroundColor: theme.expense }]}>
+        <View style={styles.rightBackdrop}>
           <Pressable
             onPress={triggerDelete}
             accessibilityRole="button"
             accessibilityLabel="Xóa giao dịch"
-            style={({ pressed }) => [styles.actionButton, pressed && styles.actionPressed]}
+            style={({ pressed }) => [
+              styles.actionButton,
+              { backgroundColor: theme.expense },
+              pressed && styles.actionPressed,
+            ]}
           >
             <Ionicons name="trash-outline" size={20} color="#fff" />
             <Text style={styles.actionText}>Xóa</Text>
@@ -409,24 +418,25 @@ const styles = StyleSheet.create({
   leftBackdrop: {
     position: 'absolute',
     left: 0,
-    top: 0,
-    bottom: 0,
-    width: MAX_RIGHT_DX + 8,
+    top: 6,
+    bottom: 6,
+    width: ACTION_WIDTH,
     justifyContent: 'center',
     alignItems: 'flex-start',
   },
   rightBackdrop: {
     position: 'absolute',
     right: 0,
-    top: 0,
-    bottom: 0,
-    width: Math.abs(MIN_LEFT_DX) + 8,
+    top: 6,
+    bottom: 6,
+    width: ACTION_WIDTH,
     justifyContent: 'center',
     alignItems: 'flex-end',
   },
   actionButton: {
-    width: ACTION_WIDTH,
+    width: ACTION_BUTTON_WIDTH,
     height: '100%',
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
