@@ -626,6 +626,36 @@ export async function setHapticsLevel(level: HapticsLevel): Promise<void> {
   scheduleAutoSnapshot();
 }
 
+export interface SavedLocationItem {
+  name: string;
+  lat: number;
+  lng: number;
+  count: number;
+}
+
+export async function getSavedLocations(limit = 12): Promise<SavedLocationItem[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ name: string; lat: number; lng: number; cnt: number }>(
+    `SELECT
+       TRIM(location_name) as name,
+       location_lat as lat,
+       location_lng as lng,
+       COUNT(*) as cnt
+     FROM transactions
+     WHERE location_name IS NOT NULL
+       AND TRIM(location_name) != ''
+       AND location_lat IS NOT NULL
+       AND location_lng IS NOT NULL
+     GROUP BY LOWER(TRIM(location_name))
+     ORDER BY cnt DESC, MAX(id) DESC
+     LIMIT ?`,
+    limit,
+  );
+  return rows
+    .filter((r) => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lng))
+    .map((r) => ({ name: r.name, lat: r.lat, lng: r.lng, count: r.cnt }));
+}
+
 export async function seedDemoTransactions(): Promise<void> {
   // Chỉ chạy khi test local (__DEV__ = true), tuyệt đối không chạy trên bản .ipa Release
   if (!__DEV__) return;
